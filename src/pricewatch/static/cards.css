@@ -1,327 +1,172 @@
-.product-card,
-.card-select,
-.card-select > * {
-  min-width: 0;
+.next-run, .tools, .filters, .filters button, .card-toolbar, .card-top, .card-bottom,
+.check-line, .price-notes, .card-controls, .card-schedule-form, .check-time,
+.time-actions, .detail-schedule-actions, .secondary-config summary, .review-link, .failure-link {
+  display: flex; align-items: center; gap: 8px;
 }
-
-.price-block {
-  gap: 12px;
-  flex-wrap: wrap;
+.next-run { margin-top: 8px; color: var(--muted); flex-wrap: wrap }
+.next-run strong { color: var(--text); font-weight: 500 }
+.tools { gap: 12px; margin-block: 32px 16px }
+.filters { margin-right: auto; gap: 4px }
+.filters button {
+  min-height: 40px; padding: 8px 12px; color: var(--muted); font-weight: 500; border-radius: 8px;
 }
-
-.price-change {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
+.filters button:hover { color: var(--text) }
+.filters button[aria-pressed=true] { color: var(--brand); background: var(--tint) }
+.filters strong {
+  display: grid; place-items: center; padding: 2px 4px; border-radius: 6px;
+  min-width: 1.25rem; background: var(--line); color: var(--text); font-weight: 600;
+  font-size: .75rem; line-height: 1rem;
 }
-
-.price-change[data-kind="up"],
-#abnormal-count[data-has-issues="true"] {
-  color: #c23d3d;
+.filters button[aria-pressed=true] strong { color: var(--ink); background: var(--brand) }
+#abnormal-count[data-has-issues=true] { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, var(--panel)) }
+.search { position: relative; width: min(15rem, 25%) }
+.search .icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted) }
+.search input[type=search] { padding-left: 40px; min-height: 40px; background: var(--panel) }
+.product-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; gap: 24px }
+.product-card {
+  min-width: 0; padding: 24px; background: var(--panel); border-radius: 16px;
+  border: 1px solid var(--line); transition: border-color .3s var(--ease);
 }
-
-.price-change[data-kind="down"] {
-  color: var(--good);
+.product-card:hover { border-color: color-mix(in srgb, var(--muted) 50%, var(--line)) }
+.card-toolbar, .card-bottom, .check-line { justify-content: space-between }
+.card-toolbar, .check-line, .card-top, .price-notes { flex-wrap: wrap }
+.card-top { gap: 12px }
+.site { color: var(--muted); font-weight: 500 }
+.badge {
+  display: inline-flex; align-items: center; gap: 8px; font-size: .75rem; line-height: 1rem;
+  color: var(--good); background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 6px; padding: 4px 8px; font-weight: 500;
 }
-
-.card-toolbar,
-.card-controls,
-.card-toolbar .card-top {
-  display: flex;
-  align-items: center;
+.badge::before { content: ""; width: .375rem; height: .375rem; border-radius: 50%; background: currentColor }
+[data-status=paused] .badge { color: var(--muted) }
+[data-issue=true] .badge, .review-link, .failure-link { color: var(--warn) }
+.card-select { display: grid; gap: 16px; margin-block: 12px }
+.card-select > * { min-width: 0 }
+.card-select h3 { font-size: 1.25rem; line-height: 1.75rem; letter-spacing: -.02em }
+.card-select:hover h3 { color: var(--brand) }
+.price-block { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block: 8px }
+.quote-label, .price-notes, .trend figcaption, .check-line, .card-schedule-form > span {
+  font-size: .75rem; line-height: 1rem; color: var(--muted);
 }
-
-.card-toolbar {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
+.price { display: block; margin-block: 4px 8px }
+.price-notes { column-gap: 12px; row-gap: 4px }
+.price-change[data-kind=up], .card-check-status[data-kind=failed] { color: var(--bad) }
+.price-change[data-kind=down] { color: var(--good) }
+.trend { flex: 0 0 40%; min-width: 0; text-align: right; color: var(--brand) }
+.trend svg { height: 4rem; width: 100%; display: block; overflow: visible }
+.trend figcaption { margin-top: 8px }
+.trend polygon, .trend circle { fill: currentColor }
+.trend polygon { opacity: .09 }
+.trend polyline, .guide { stroke: currentColor; fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.guide { stroke: var(--muted); opacity: .25; stroke-width: 1; stroke-dasharray: 4 4 }
+.product-card .config-rows { row-gap: 4px }
+.product-card .config-rows > div { grid-template-columns: 4rem minmax(0,1fr); gap: 8px }
+.product-card:not(:has(.secondary-config[open])) .config-rows > div:nth-child(n+3) { display: none }
+.product-card:not(:has(.secondary-config[open])) .config-rows dd {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-
-.card-toolbar .card-top {
-  justify-content: flex-start;
-  gap: 10px;
+.secondary-config { margin-bottom: 16px }
+.secondary-config summary { color: var(--muted); list-style: none; width: fit-content; min-height: 2rem }
+.secondary-config summary:hover, .secondary-config[open] summary { color: var(--brand) }
+.secondary-config summary .icon, .check-time .icon, .check-line .icon { width: 1rem; height: 1rem }
+.secondary-config summary .icon:last-child { transition: transform .5s var(--ease) }
+.secondary-config[open] summary .icon:last-child { transform: rotate(180deg) }
+.secondary-config .config-rows { margin-block: 8px 16px }
+.secondary-config .config-rows > div { grid-template-columns: minmax(0, 30%) minmax(0,1fr) }
+.check-line { min-height: 2.5rem; padding: 8px 12px; border-radius: 8px; background: var(--soft) }
+[data-issue=true] .check-line { background: color-mix(in srgb, var(--warn) 8%, var(--panel)); color: var(--warn) }
+.check-line a { font-weight: 600; gap: 4px }
+.check-line a:hover { text-decoration: underline }
+.card-bottom { padding-top: 16px }
+.card-controls { flex: 1; gap: 16px; flex-wrap: wrap }
+.card-control, .check-time {
+  border: 1px solid var(--line); min-height: 2.5rem; border-radius: 8px; padding: 8px 12px;
 }
-
-.card-controls {
-  gap: 7px;
-}
-
-.card-control-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 5px;
-  min-width: 0;
-  margin-left: auto;
-}
-
-.card-check-status {
-  max-width: 100%;
-  margin: 0;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.35;
-  text-align: right;
-}
-
-.card-check-status[data-kind="failed"] {
-  color: #c23d3d;
-}
-
-.card-check-status[data-kind="ok"] {
-  color: var(--good);
-}
-
-.card-controls form {
-  margin: 0;
-}
-
-.card-control,
-.check-time {
-  height: 36px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--soft);
-  color: var(--text);
-}
-
-.card-control {
-  min-width: 36px;
-  padding: 0 9px;
-  font-size: 22px;
-}
-
-.card-control:hover,
-.check-time:hover {
-  border-color: var(--brand);
-}
-
-.card-schedule-form {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.manual-refresh:disabled {
-  cursor: wait;
-  opacity: .8;
-}
-
-.manual-refresh {
-  display: grid;
-  place-items: center;
-}
-
-.manual-refresh svg {
-  grid-area: 1 / 1;
-  display: block;
-  width: 20px;
-  height: 20px;
-}
-
-.refresh-spinner,
-.manual-refresh.is-checking .refresh-icon {
-  visibility: hidden;
-}
-
-.manual-refresh.is-checking .refresh-spinner {
-  visibility: visible;
-  animation: check-spin .8s linear infinite;
-  transform-origin: center center;
-}
-
-.spinner-track {
-  opacity: .2;
-}
-
-@keyframes check-spin {
-  to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .manual-refresh.is-checking .refresh-spinner { animation: none; }
-}
-
-.card-time-picker {
-  position: relative;
-}
-
-.product-card:has(.card-time-picker[open]) {
-  position: relative;
-  z-index: 2;
-}
-
-.check-time {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 108px;
-  padding: 0 9px;
-  font-size: 13px;
-  cursor: pointer;
-  list-style: none;
-}
-
-.check-time::-webkit-details-marker {
-  display: none;
-}
-
-.check-time svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
-}
-
+.card-control:hover, .check-time:hover { border-color: var(--brand); color: var(--brand) }
+.manual-refresh { display: grid; align-items: center; justify-items: center; column-gap: 8px }
+.manual-refresh svg { grid-area: 1 / 1; width: 1.125rem; height: 1.125rem }
+.manual-refresh span { grid-area: 1 / 2 }
+.refresh-spinner, .manual-refresh.is-checking .refresh-icon { visibility: hidden }
+.manual-refresh.is-checking .refresh-spinner { visibility: visible; animation: check-spin .8s linear infinite }
+.spinner-track { opacity: .2 }
+@keyframes check-spin { to { transform: rotate(360deg) } }
+.card-time-picker { position: relative }
+.check-time { list-style: none }
+summary::-webkit-details-marker { display: none }
 .time-popover {
-  position: absolute;
-  z-index: 3;
-  top: calc(100% + 8px);
-  right: 0;
-  width: min(240px, calc(100vw - 48px));
-  padding: 15px;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  background: var(--panel);
-  box-shadow: var(--shadow);
+  position: absolute; z-index: 2; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+  width: 15rem; padding: 16px; background: var(--panel); border-radius: 12px;
+  border: 1px solid var(--line); box-shadow: 0 8px 32px #0003;
 }
-
-.time-popover-title {
-  margin: 0 0 8px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.time-columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  max-width: 280px;
-}
-
-.time-columns label {
-  min-width: 0;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.time-columns select {
-  display: block;
-  width: 100%;
-  height: 42px;
-  margin-top: 6px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--soft);
-  color: var(--text);
-  font-size: 15px;
-}
-
-.detail-schedule-form {
-  display: grid;
-  gap: 12px;
-  padding: 12px 0 20px;
-  margin-bottom: 20px;
-  border-bottom: 1px solid var(--line);
-}
-
-.detail-schedule-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.time-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.time-actions button[type="button"] {
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.time-actions .button {
-  min-height: 34px;
-  padding: 5px 12px;
-}
-
-.auto-switch {
-  display: flex;
-  align-items: center;
-  width: 49px;
-  padding: 4px;
-  border-radius: 20px;
-}
-
-.auto-switch[aria-checked="true"] {
-  justify-content: flex-end;
-  background: var(--brand);
-}
-
-.auto-switch:disabled {
-  opacity: .5;
-  cursor: not-allowed;
-}
-
-.switch-knob {
-  width: 25px;
-  height: 25px;
-  border-radius: 50%;
-  background: white;
-  box-shadow: var(--shadow);
-}
-
-.card-select h3,
-.config-rows dt,
-.config-rows dd {
-  overflow-wrap: anywhere;
-}
-
-.secondary-config {
-  border-top: 1px solid var(--line);
-  padding: 10px 0 12px;
-}
-
-.secondary-config summary {
-  color: var(--brand);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.secondary-config .config-rows {
-  margin: 10px 0 0;
-}
-
-.secondary-config .config-rows > div {
-  grid-template-columns: minmax(110px, 150px) minmax(0, 1fr);
-}
-
-.product-grid[data-view="list"] .card-select {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(140px, .8fr);
-}
-
-.product-grid[data-view="list"] .card-select h3,
-.product-grid[data-view="list"] .card-select .config-rows,
-.product-grid[data-view="list"] .card-select .price-block {
-  grid-row: 1;
-}
-
-@media (max-width: 760px) {
-  .product-grid[data-view="list"] .card-select {
-    display: flex;
+.time-popover-title { font-weight: 600; margin-bottom: 12px }
+.time-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+.time-columns label { color: var(--muted) }
+.time-columns select { color: var(--text); padding-inline: 8px }
+.time-actions { margin-top: 16px; justify-content: end; gap: 16px }
+.time-actions button:hover { text-decoration: underline }
+.detail-schedule-form { display: grid; gap: 16px; padding-block: 16px 24px; border-bottom: 1px solid var(--line) }
+.detail-schedule-actions { flex-wrap: wrap }
+.detail-schedule-actions > span { margin-left: auto }
+.auto-switch { display: flex; align-items: center; width: 2.75rem; padding: 4px; border-radius: 9999px; background: var(--muted) }
+.auto-switch[aria-checked=true] { background: var(--brand) }
+.auto-switch:hover:not(:disabled) { outline: 2px solid var(--line); outline-offset: 2px }
+.switch-knob { width: 1.125rem; height: 1.125rem; border-radius: 50%; background: white; transition: transform .5s var(--ease) }
+.auto-switch[aria-checked=true] .switch-knob { transform: translateX(100%) }
+.product-grid[data-view=list] { grid-template-columns: minmax(0,1fr); gap: 12px }
+.product-grid[data-view=list] .trend { display: none }
+@media (min-width: 52rem) {
+  .product-grid[data-view=list] .product-card { padding-block: 16px }
+  .product-grid[data-view=list] .card-select {
+    grid-template-columns: minmax(0,1fr) minmax(0,1.4fr) minmax(12rem,.7fr);
+    gap: 24px; align-items: center;
   }
+  .product-grid[data-view=list] .price-block { grid-area: 1/3; margin: 0 }
+  .product-grid[data-view=list] .price { font-size: 1.5rem; line-height: 2rem }
+  .product-grid[data-view=list] .card-select .config-rows { grid-area: 1/2 }
+  .product-grid[data-view=list] .product-card:not(:has(.secondary-config[open])) {
+    display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px;
+  }
+  .product-grid[data-view=list] :is(.card-toolbar, .card-select) { grid-column: 1/-1; margin: 0 }
+  .product-grid[data-view=list] .card-bottom { grid-area: 3/2/5; gap: 12px; padding: 0 }
+  .product-grid[data-view=list] .product-card:has(.secondary-config[open]) .card-bottom { padding-top: 12px }
+  .product-grid[data-view=list] .secondary-config { margin-bottom: 0 }
+}
+@media (max-width: 60rem) {
+  .product-grid { grid-template-columns: minmax(0,1fr) }
+  .product-card { padding: 16px }
+  .filters button { padding-inline: 8px }
+}
+@media (max-width: 48rem) {
+  .tools { flex-wrap: wrap; margin-block: 16px }
+  .filters { order: 3; width: 100%; justify-content: space-between }
+  .filters button { gap: 4px; padding-inline: 4px }
+  .search { flex: 1; width: auto }
+  .page-head:has(.next-run) { position: relative; display: block }
+  .page-head:has(.next-run) .button { position: absolute; right: 0; top: -4px }
+  .next-run { font-size: .75rem; line-height: 1rem; gap: 4px; margin-top: 16px }
+  .product-grid { gap: 16px }
+  .card-select h3 { font-size: 1.125rem }
+  .price { font-size: 1.875rem; line-height: 2.25rem }
+  .price-block { margin: 0 }
+  .price-notes { flex-direction: column; align-items: start }
+  .card-controls { gap: 12px }
+  .time-popover { left: auto; right: -48px; transform: none; width: min(15rem, 100vw - 80px) }
+}
+@media (max-width: 30rem) {
+  .card-schedule-form > span, .manual-refresh span { display: none }
+  .card-control, .check-time { padding-inline: 8px }
+  .card-control { min-width: 2.5rem }
+  .filters { gap: 0 }
+  .filters button { font-size: .75rem }
+  .card-bottom { gap: 4px }
+  .card-controls { gap: 12px }
+  .card-time-picker { position: static }
+  .card-bottom { position: relative }
+  .time-popover { right: 50%; transform: translateX(50%); bottom: 100% }
+}
+@media (max-width: 22rem) {
+  .filters button { padding-inline: 2px; gap: 2px }
+  .card-controls, .card-schedule-form { gap: 4px }
+  .trend { flex-basis: 32% }
+  .price { font-size: 1.5rem; line-height: 2rem }
 }

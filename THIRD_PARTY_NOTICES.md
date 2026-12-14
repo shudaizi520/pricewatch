@@ -26,3 +26,10 @@ distribution; the image build should be checked using the CI license inventory b
 | SQLAlchemy | MIT | https://github.com/sqlalchemy/sqlalchemy |
 | Typer | MIT | https://github.com/fastapi/typer |
 | Uvicorn | BSD-3-Clause | https://github.com/encode/uvicorn |
+
+## Bundled browser assets
+
+| Asset | License | Source |
+|---|---|---|
+| Geist variable Latin, distributed by Fontsource | [SIL OFL 1.1](src/pricewatch/static/Geist-LICENSE.txt) | https://github.com/vercel/geist-font |
+| Phosphor regular SVG icons | [MIT](src/pricewatch/static/Phosphor-LICENSE.txt) | https://github.com/phosphor-icons/core |

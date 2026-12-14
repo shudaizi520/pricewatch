@@ -1,37 +1,47 @@
+{% from "_ui.html" import icon, specs, stock, money, back %}
 <!doctype html>
-<html lang="zh-CN" data-theme="{{ admin.theme }}">
+<html lang="zh-CN" data-theme="{{ admin.theme if admin else 'system' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>{% block title %}PriceWatch{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="/static/mark.svg">
-  <link rel="stylesheet" href="/static/app.css">
-  <link rel="stylesheet" href="/static/cards.css?v={{ request.app.state.cards_css_version }}">
+  <link rel="preload" href="/static/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/app.css?v={{ request.app.state.app_css_version }}">
+  {% if admin %}<link rel="stylesheet" href="/static/cards.css?v={{ request.app.state.cards_css_version }}">{% endif %}
   <script src="/static/app.js?v={{ request.app.state.app_js_version }}" defer></script>
 </head>
-<body>
+<body{% if not admin %} class="auth-body"{% endif %}>
+{% if admin %}
+  <a href="#main" class="skip">跳到主要内容</a>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/"><img class="brand-icon" src="/static/mark.svg" alt=""><span>PriceWatch</span></a>
+      <a class="brand" href="/"><img class="brand-icon" src="/static/mark.svg" alt="">PriceWatch</a>
       <nav aria-label="主导航" class="nav">
-        <a href="/" class="{% if request.url.path == '/' %}selected{% endif %}">监控</a>
-        <a href="/products/archived" class="{% if request.url.path == '/products/archived' %}selected{% endif %}">已归档</a>
-        <a href="/settings">通知与设置</a>
-        <a href="/status">状态</a>
+        {% set current_page = request.url.path %}
+        {% if current_page.startswith('/products/') and current_page != '/products/archived' %}
+          {% set current_page = '/products/archived' if product and product.status == 'archived' else '/' %}
+        {% endif %}
+        {% for url, label, glyph in [('/', '监控', 'chart-line'), ('/products/archived', '已归档', 'archive'), ('/settings', '通知与设置', 'gear-six'), ('/status', '状态', 'pulse')] %}
+          <a href="{{ url }}"{% if current_page == url %} aria-current="page"{% endif %}>{{ icon(glyph) }}{{ label }}</a>
+        {% endfor %}
       </nav>
       <div class="header-actions">
-        <form method="post" action="/theme" class="theme-picker" aria-label="外观">
+        <form method="post" action="/theme" class="theme-picker segmented" aria-label="外观">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <button type="submit" name="theme" value="light" aria-label="浅色" title="浅色">☀</button>
-          <button type="submit" name="theme" value="dark" aria-label="深色" title="深色">☾</button>
-          <button type="submit" name="theme" value="system" aria-label="跟随系统" title="跟随系统">◐</button>
+          <button name="theme" value="light" aria-pressed="{{ (admin.theme == 'light') | lower }}" aria-label="浅色" title="浅色">{{ icon('sun') }}</button>
+          <button name="theme" value="dark" aria-pressed="{{ (admin.theme == 'dark') | lower }}" aria-label="深色" title="深色">{{ icon('moon') }}</button>
+          <button name="theme" value="system" aria-pressed="{{ (admin.theme == 'system') | lower }}" aria-label="跟随系统" title="跟随系统">{{ icon('monitor') }}</button>
         </form>
-        <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="text-button" type="submit">退出</button></form>
+        <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="text-button" title="退出登录" aria-label="退出登录">{{ icon('sign-out') }}<span>退出</span></button></form>
       </div>
     </div>
   </header>
-  <main class="container">{% block content %}{% endblock %}</main>
-  <footer class="footer">PriceWatch · 你的私有价格观察台</footer>
+{% endif %}
+  <main id="main" class="{{ 'container' if admin else 'panel auth-panel' }}">
+    {% if not admin %}<div class="brand"><img class="brand-icon" src="/static/mark.svg" alt="">PriceWatch</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
 </body>
 </html>

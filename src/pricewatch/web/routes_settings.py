@@ -90,7 +90,7 @@ async def save_settings(
         SecretStr(webhook),
         signing_secret=SecretStr(signing) if signing else None,
     )
-    return RedirectResponse("/settings", status_code=303)
+    return RedirectResponse("/settings?saved=1", status_code=303)
 
 
 @router.post("/settings/notifications/test")

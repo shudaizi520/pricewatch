@@ -1525,3 +1525,59 @@ async def test_selected_dell_card_cannot_split_without_a_new_recipe(admin_client
     with app.state.session_factory() as session:
         assert session.scalar(select(func.count(Product.id))) == 1
         assert session.get(Product, product_id).dell_selection == {"Graphics Card": "RTX 5090"}
+
+
+@pytest.mark.anyio
+async def test_trend_is_recent_trusted_and_same_currency_but_low_is_all_time(admin_client):
+    app = admin_client._transport.app
+    with app.state.session_factory.begin() as session:
+        product = Product(source_site="dell-us", requested_url="https://www.dell.com/x")
+        session.add(product)
+        session.flush()
+        product_id = product.id
+        for i in range(34):
+            session.add(
+                Observation(
+                    product_id=product_id,
+                    price_minor=10000 + i,
+                    currency="EUR" if i == 31 else "USD",
+                    observed_at=datetime(2026, 9, 1, tzinfo=UTC) + timedelta(days=i),
+                    trusted=i != 33,
+                )
+            )
+
+    state = (await admin_client.get("/check-status")).json()["products"][str(product_id)]
+    assert state["trend"] == [*range(10003, 10031), 10032]
+    assert state["lowest"] == "最低 $100.00"
+    assert state["price_change_kind"] == "unknown"
+    page = BeautifulSoup((await admin_client.get("/")).text, "lxml")
+    assert page.select_one(".trend")["data-trend"] == str(state["trend"])
+    detail = BeautifulSoup((await admin_client.get(f"/products/{product_id}")).text, "lxml")
+    assert len(detail.select(".chart-point")) == 32
+    assert "EUR" not in detail.select_one(".price-chart").get_text()
+    assert "EUR 100.31" in detail.select_one("table").get_text()
+
+
+@pytest.mark.anyio
+async def test_browser_error_has_recovery_link_and_api_keeps_json(admin_client):
+    html = await admin_client.get("/products/999", headers={"Accept": "text/html"})
+    assert html.status_code == 404
+    assert "找不到此页面" in html.text
+    assert BeautifulSoup(html.text, "lxml").select_one('a[href="/"]')
+    api = await admin_client.get("/products/999", headers={"Accept": "application/json"})
+    assert api.status_code == 404
+    assert "detail" in api.json()
+
+
+@pytest.mark.anyio
+async def test_theme_can_change_without_navigating_away_from_settings(admin_client):
+    settings = await admin_client.get("/settings")
+    result = await admin_client.post(
+        "/theme",
+        data={"csrf_token": csrf(settings.text), "theme": "dark"},
+        headers={"Accept": "application/json"},
+    )
+    assert result.json() == {"theme": "dark"}
+    page = BeautifulSoup((await admin_client.get("/settings")).text, "lxml")
+    assert page.select_one('button[value="dark"]')["aria-pressed"] == "true"
+    assert page.select_one('nav a[aria-current="page"]')["href"] == "/settings"
