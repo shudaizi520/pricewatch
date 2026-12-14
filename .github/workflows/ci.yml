@@ -57,8 +57,8 @@ jobs:
               page.get_by_label("确认密码").fill("VeryStrongSecret123!")
               page.get_by_role("button", name="创建并进入").click()
               assert page.get_by_role("heading", name="商品监控").is_visible()
-              with page.expect_navigation(wait_until="domcontentloaded"):
-                  page.get_by_role("button", name="深色").click()
+              page.get_by_role("button", name="深色").click()
+              page.wait_for_selector('html[data-theme="dark"]')
               page.reload(wait_until="domcontentloaded")
               assert page.locator("html").get_attribute("data-theme") == "dark"
               browser.close()

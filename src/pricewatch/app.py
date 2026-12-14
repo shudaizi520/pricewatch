@@ -8,11 +8,15 @@ from hashlib import sha256
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from pricewatch import __version__
@@ -105,6 +109,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.previews = {}
     app.state.option_catalogs = {}
     static_dir = Path(__file__).parent / "static"
+    app.state.app_css_version = sha256((static_dir / "app.css").read_bytes()).hexdigest()[:12]
     app.state.cards_css_version = sha256((static_dir / "cards.css").read_bytes()).hexdigest()[:12]
     app.state.app_js_version = sha256((static_dir / "app.js").read_bytes()).hexdigest()[:12]
     secure_cookie = bool(
@@ -118,6 +123,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         same_site="lax",
         https_only=secure_cookie,
     )
+    pages = Jinja2Templates(directory=Path(__file__).parent / "templates")
+
+    @app.exception_handler(StarletteHTTPException)
+    async def browser_error(request: Request, error: StarletteHTTPException) -> Response:
+        # Preserve JSON API errors, redirects and health checks.
+        if (
+            "text/html" not in request.headers.get("accept", "")
+            or not 400 <= error.status_code < 500
+            or request.url.path in {"/healthz", "/check-status"}
+        ):
+            return await http_exception_handler(request, error)
+        titles = {
+            403: "无法完成操作",
+            404: "找不到此页面",
+            409: "商品或数据状态已变更",
+            429: "登录尝试过于频繁",
+        }
+        hints = {
+            403: "请刷新页面后重试。",
+            404: "链接可能已失效。请返回首页查看。",
+            409: "请返回首页确认最新状态。",
+            429: "请稍后再登录。",
+        }
+        message = hints.get(error.status_code, "请检查填写的内容后重试。")
+        if isinstance(error.detail, str) and not error.detail.isascii():
+            message = error.detail
+        return pages.TemplateResponse(
+            request=request,
+            name="error.html",
+            context={"title": titles.get(error.status_code, "无法保存"), "message": message},
+            status_code=error.status_code,
+            headers=error.headers,
+        )
+
     app.include_router(auth_router)
     app.include_router(products_router)
     app.include_router(settings_router)

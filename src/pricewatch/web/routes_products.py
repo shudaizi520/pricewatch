@@ -12,7 +12,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from pricewatch.adapters.base import ExtractionError
 from pricewatch.db.models import Administrator, CheckRun, Observation, Product, Setting
@@ -50,7 +50,7 @@ def _display_price(currency: str, minor: int) -> str:
     return f"{'$' if currency == 'USD' else currency + ' '}{minor / 100:.2f}"
 
 
-def _price_change(observations: list[Observation]) -> dict[str, str]:
+def _price_change(observations: Sequence[Observation]) -> dict[str, str]:
     if len(observations) < 2 or observations[0].currency != observations[1].currency:
         return {"text": "暂无对比", "kind": "unknown"}
     delta = observations[0].price_minor - observations[1].price_minor
@@ -63,12 +63,11 @@ def _price_change(observations: list[Observation]) -> dict[str, str]:
     }
 
 
-def _latest_check(session: Session, product_id: int) -> CheckRun | None:
-    return session.scalar(
-        select(CheckRun)
-        .where(CheckRun.product_id == product_id)
-        .order_by(CheckRun.created_at.desc(), CheckRun.id.desc())
-        .limit(1)
+def _has_issue(product: Product, run: CheckRun | None) -> bool:
+    return product.status == "needs_attention" or (
+        product.status == "active"
+        and run is not None
+        and run.outcome in {"failed", "needs_attention"}
     )
 
 
@@ -81,15 +80,7 @@ def _overview(
         if product.status == "active"
         if (local := beijing_time(product.next_check_at)) is not None
     ]
-    abnormal_count = sum(
-        product.status == "needs_attention"
-        or (
-            product.status == "active"
-            and (run := latest_checks.get(product.id)) is not None
-            and run.outcome in {"failed", "needs_attention"}
-        )
-        for product in products
-    )
+    abnormal_count = sum(_has_issue(product, latest_checks.get(product.id)) for product in products)
     return {
         "monitoring_count": sum(product.status == "active" for product in products),
         "abnormal_count": abnormal_count,
@@ -112,9 +103,7 @@ def _check_status(run: CheckRun | None, pending: bool) -> dict[str, object]:
             "status_kind": "idle",
             "status_text": "尚无检查记录",
         }
-    trigger = {"manual": "手动", "scheduled": "自动", "initial": "首次"}.get(
-        run.trigger, ""
-    )
+    trigger = {"manual": "手动", "scheduled": "自动", "initial": "首次"}.get(run.trigger, "")
     outcome = {"ok": "成功", "failed": "失败", "needs_attention": "需确认"}.get(
         run.outcome, "未完成"
     )
@@ -126,17 +115,18 @@ def _check_status(run: CheckRun | None, pending: bool) -> dict[str, object]:
     }
 
 
-def _chart_points(observations: list[Observation]) -> list[dict[str, object]]:
-    ordered = list(reversed(observations))
-    if not ordered:
+def _chart_points(observations: Sequence[Observation]) -> list[dict[str, object]]:
+    # Keep the full history table, but never chart different currencies together.
+    if not observations:
         return []
+    ordered = [row for row in reversed(observations) if row.currency == observations[0].currency]
     low = min(item.price_minor for item in ordered)
     high = max(item.price_minor for item in ordered)
     span = high - low
     return [
         {
             "x": round(18 + index * 564 / max(len(ordered) - 1, 1)),
-            "y": round(58 - (item.price_minor - low) * 40 / span) if span else 58,
+            "y": round(58 - (item.price_minor - low) * 40 / span) if span else 38,
             "date": beijing_label(item.observed_at),
             "price": _display_price(item.currency, item.price_minor),
         }
@@ -144,105 +134,129 @@ def _chart_points(observations: list[Observation]) -> list[dict[str, object]]:
     ]
 
 
+def _dashboard_state(
+    session: Session, products: Sequence[Product], pending: set[int]
+) -> tuple[dict[int, dict[str, object]], dict[str, str | int]]:
+    """Use the same trusted quotes and check results on load and on refresh."""
+    latest_id = (
+        select(CheckRun.id)
+        .where(CheckRun.product_id == Product.id)
+        .order_by(CheckRun.created_at.desc(), CheckRun.id.desc())
+        .limit(1)
+        .correlate(Product)
+        .scalar_subquery()
+    )
+    latest_checks: dict[int, CheckRun | None] = {
+        run.product_id: run
+        for run in session.scalars(
+            select(CheckRun)
+            .select_from(Product)
+            .join(CheckRun, CheckRun.id == latest_id)
+            .where(Product.status != "archived")
+        )
+    }
+    ranked = (
+        select(
+            Observation.id,
+            func.row_number()
+            .over(
+                partition_by=Observation.product_id,
+                order_by=(Observation.observed_at.desc(), Observation.id.desc()),
+            )
+            .label("position"),
+            func.min(Observation.price_minor)
+            .over(partition_by=(Observation.product_id, Observation.currency))
+            .label("lowest"),
+        )
+        .join(Product)
+        .where(Observation.trusted.is_(True), Product.status != "archived")
+        .subquery()
+    )
+    recent: dict[int, list[Observation]] = {}
+    minimum: dict[int, int] = {}
+    for row, low in session.execute(
+        select(Observation, ranked.c.lowest)
+        .options(load_only(Observation.product_id, Observation.price_minor, Observation.currency))
+        .join(ranked, ranked.c.id == Observation.id)
+        .where(ranked.c.position <= 30)
+        .order_by(ranked.c.position)
+    ):
+        recent.setdefault(row.product_id, []).append(row)
+        minimum.setdefault(row.product_id, low)
+
+    states = {}
+    for product in products:
+        run = latest_checks.get(product.id)
+        rows = recent.get(product.id, [])
+        latest = rows[0] if rows else None
+        change = _price_change(rows)
+        states[product.id] = {
+            **_check_status(run, product.id in pending),
+            "status": product.status,
+            "has_issue": _has_issue(product, run),
+            "price": _display_price(latest.currency, latest.price_minor) if latest else "—",
+            "lowest": f"最低 {_display_price(latest.currency, minimum[product.id])}"
+            if latest
+            else "尚无价格记录",
+            "price_change_text": change["text"],
+            "price_change_kind": change["kind"],
+            "trend": [
+                r.price_minor for r in reversed(rows) if latest and r.currency == latest.currency
+            ],
+        }
+    return states, _overview(products, latest_checks)
+
+
 @router.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request) -> Response:
-    require_admin(request)
+    context = _context(request)
     with request.app.state.session_factory() as session:
         products = session.scalars(
             select(Product).where(Product.status != "archived").order_by(Product.id.desc())
         ).all()
-        latest_checks = {product.id: _latest_check(session, product.id) for product in products}
-        cards = []
-        for product in products:
-            check_time_setting = session.get(Setting, check_time_key(product.id))
-            observations = session.scalars(
-                select(Observation)
-                .where(Observation.product_id == product.id, Observation.trusted.is_(True))
-                .order_by(Observation.observed_at.desc(), Observation.id.desc())
-                .limit(2)
-            ).all()
-            latest = observations[0] if observations else None
-            cards.append(
-                {
-                    "product": product,
-                    "latest": latest,
-                    "lowest": session.scalar(
-                        select(func.min(Observation.price_minor)).where(
-                            Observation.product_id == product.id,
-                            Observation.trusted.is_(True),
-                            Observation.currency == latest.currency,
-                        )
-                    )
-                    if latest
-                    else None,
-                    "price_change": _price_change(observations),
-                    "configuration_rows": configuration_rows(product.configuration),
-                    "secondary_rows": secondary_configuration_rows(product.configuration),
-                    "display_price": _display_price(latest.currency, latest.price_minor)
-                    if latest
-                    else "—",
-                    "check_time": check_time_setting.value_text if check_time_setting else None,
-                    "check_state": _check_status(
-                        latest_checks[product.id],
-                        product.id in request.app.state.scheduler.pending,
-                    ),
-                }
+        states, overview = _dashboard_state(
+            session, products, set(request.app.state.scheduler.pending)
+        )
+        times = dict(
+            session.execute(
+                select(Setting.key, Setting.value_text).where(
+                    Setting.key.in_([check_time_key(product.id) for product in products])
+                )
             )
-        overview = _overview(products, latest_checks)
+            .tuples()
+            .all()
+        )
+        cards = [
+            {
+                "product": product,
+                "configuration_rows": configuration_rows(product.configuration),
+                "secondary_rows": secondary_configuration_rows(product.configuration),
+                "check_time": times.get(check_time_key(product.id)),
+                "check_state": states[product.id],
+            }
+            for product in products
+        ]
     return templates.TemplateResponse(
         request=request,
         name="dashboard.html",
-        context=_context(request, cards=cards, overview=overview),
+        context={**context, "cards": cards, "overview": overview},
     )
 
 
 @router.get("/check-status")
 async def check_status(request: Request) -> JSONResponse:
     require_admin(request)
-    products: dict[str, dict[str, object]] = {}
     with request.app.state.session_factory() as session:
-        product_rows = session.scalars(
-            select(Product).where(Product.status != "archived")
+        products = session.scalars(
+            select(Product)
+            .options(load_only(Product.status, Product.next_check_at))
+            .where(Product.status != "archived")
         ).all()
-        latest_checks = {product.id: _latest_check(session, product.id) for product in product_rows}
-        for product in product_rows:
-            product_id = product.id
-            observations = session.scalars(
-                select(Observation)
-                .where(Observation.product_id == product_id, Observation.trusted.is_(True))
-                .order_by(Observation.observed_at.desc(), Observation.id.desc())
-                .limit(2)
-            ).all()
-            latest = observations[0] if observations else None
-            lowest = (
-                session.scalar(
-                    select(func.min(Observation.price_minor)).where(
-                        Observation.product_id == product_id,
-                        Observation.trusted.is_(True),
-                        Observation.currency == latest.currency,
-                    )
-                )
-                if latest
-                else None
-            )
-            price_change = _price_change(observations)
-            products[str(product_id)] = {
-                **_check_status(
-                    latest_checks[product_id],
-                    product_id in request.app.state.scheduler.pending,
-                ),
-                "price": _display_price(latest.currency, latest.price_minor)
-                if latest
-                else "—",
-                "lowest": f"最低 {_display_price(latest.currency, lowest)}"
-                if latest and lowest is not None
-                else "尚无价格记录",
-                "price_change_text": price_change["text"],
-                "price_change_kind": price_change["kind"],
-            }
-        overview = _overview(product_rows, latest_checks)
+        states, overview = _dashboard_state(
+            session, products, set(request.app.state.scheduler.pending)
+        )
     return JSONResponse(
-        {"products": products, "summary": overview}, headers={"Cache-Control": "no-store"}
+        {"products": states, "summary": overview}, headers={"Cache-Control": "no-store"}
     )
 
 
@@ -440,7 +454,7 @@ async def product_detail(request: Request, product_id: int) -> Response:
         history = session.scalars(
             select(Observation)
             .where(Observation.product_id == product_id, Observation.trusted.is_(True))
-            .order_by(Observation.observed_at.desc())
+            .order_by(Observation.observed_at.desc(), Observation.id.desc())
             .limit(100)
         ).all()
         pending = session.scalar(
@@ -461,6 +475,11 @@ async def product_detail(request: Request, product_id: int) -> Response:
             pending=pending,
             configuration_rows=configuration_rows(product.configuration, include_extras=True),
             chart_points=_chart_points(history),
+            price_change=_price_change(history),
+            checking=product_id in request.app.state.scheduler.pending,
+            pending_rows=configuration_rows(pending.configuration, include_extras=True)
+            if pending
+            else [],
             check_time=check_time,
         ),
     )
@@ -785,4 +804,6 @@ async def set_theme(
         stored = session.get(Administrator, admin.id)
         assert stored is not None
         stored.theme = theme
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"theme": theme})
     return RedirectResponse("/", status_code=303)

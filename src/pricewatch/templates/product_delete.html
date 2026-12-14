@@ -1,8 +1,19 @@
 {% extends "base.html" %}
 {% block title %}删除商品 · PriceWatch{% endblock %}
 {% block content %}
-<a class="back" href="/products/{{ product.id }}">← 返回商品</a>
-<section class="panel form-panel"><h1>永久删除商品</h1><p class="muted">{{ product.name or product.requested_url }} 的历史记录和通知日志将无法恢复。请先确认备份。</p>
-  <form method="post" action="/products/{{ product.id }}/delete"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label for="confirmation">输入 DELETE 确认</label><input id="confirmation" name="confirmation" autocomplete="off" required><button type="submit" class="button">永久删除</button></form>
-</section>
+<div class="narrow">
+  {{ back('/products/' ~ product.id, '返回商品') }}
+  <section class="panel">
+    <h1>永久删除商品</h1>
+    <p class="muted">{{ product.name or product.requested_url }}</p>
+    {% if product.status == 'archived' %}
+    <p class="error">删除后将无法恢复价格记录。请先确认已备份。</p>
+    <form method="post" class="settings-form" action="/products/{{ product.id }}/delete">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>输入 DELETE 确认<input name="confirmation" autocomplete="off" pattern="DELETE" title="请输入大写 DELETE" required></label>
+      <div class="bottom-actions"><a class="button" href="/products/archived">取消</a><button class="button danger">永久删除</button></div>
+    </form>
+    {% else %}<p class="muted">请先将商品归档。</p>{% endif %}
+  </section>
+</div>
 {% endblock %}

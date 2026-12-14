@@ -1,0 +1,21 @@
+{% macro icon(name) -%}
+<svg class="icon" aria-hidden="true"><use href="/static/icons.svg#{{ name }}"/></svg>
+{%- endmacro %}
+
+{% macro specs(rows, extra_class='') -%}
+<dl class="config-rows {{ extra_class }}">
+  {% for label, value in rows %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+</dl>
+{%- endmacro %}
+
+{% macro stock(value) -%}
+{{ {'in_stock':'有货', 'out_of_stock':'缺货', 'unknown':'库存未知'}.get(value, value) }}
+{%- endmacro %}
+
+{% macro money(currency, minor) -%}
+{{ '$' if currency == 'USD' else currency ~ ' ' }}{{ '%.2f' | format(minor / 100) }}
+{%- endmacro %}
+
+{% macro back(url='/', label='返回监控') -%}
+<a class="back" href="{{ url }}">{{ icon('arrow-left') }}{{ label }}</a>
+{%- endmacro %}

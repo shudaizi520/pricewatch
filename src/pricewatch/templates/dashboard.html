@@ -3,48 +3,109 @@
 {% block title %}商品监控 · PriceWatch{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><div class="eyebrow">OVERVIEW</div><h1>商品监控</h1><p class="muted">价格有变化时，再让飞书告诉你。</p></div>
-  <a class="button primary" href="/products/new"><span aria-hidden="true">＋</span> 添加商品</a>
+  <div>
+    <h1>商品监控</h1>
+    <p class="next-run">{{ icon('clock') }}下次自动检查 <strong id="next-check-time">{{ overview.next_check_time }}</strong> 北京时间</p>
+  </div>
+  <a class="button primary" href="/products/new">{{ icon('plus') }}添加商品</a>
 </div>
 {% if request.query_params.get('schedule_error') %}
 <div class="notice" role="alert">{{ '请先为这件商品设置北京时间' if request.query_params.get('schedule_error') == 'missing' else '这个时间已有自动检查的商品，请错开' if request.query_params.get('schedule_error') == 'conflict' else '检查时间无效，请重新选择' }}</div>
 {% endif %}
-<section class="stats" aria-label="监控概况">
-  <div class="stat"><span class="stat-symbol" aria-hidden="true">◉</span><div><strong id="monitoring-count">{{ overview.monitoring_count }}</strong><span>正在监控</span></div></div>
-  <div class="stat"><span class="stat-symbol" aria-hidden="true">!</span><div><strong id="abnormal-count" data-has-issues="{{ 'true' if overview.abnormal_count else 'false' }}">{{ overview.abnormal_count }}</strong><span>检查异常 · 件</span></div></div>
-  <div class="stat"><span class="stat-symbol" aria-hidden="true">◷</span><div><strong id="next-check-time">{{ overview.next_check_time }}</strong><span>下次自动检查 · 北京时间</span></div></div>
-</section>
-<div class="section-heading"><h2>监控列表 <small class="muted">{{ cards | length }} 件商品</small></h2><div class="view-toggle" role="group" aria-label="布局选择"><button type="button" data-view-choice="cards" aria-pressed="true">卡片</button><button type="button" data-view-choice="list" aria-pressed="false">列表</button></div></div>
 {% if cards %}
+<div class="tools">
+  <div class="filters stats" role="group" aria-label="筛选监控状态">
+    <button data-filter="all" aria-pressed="true">全部 <strong>{{ cards|length }}</strong></button>
+    <button class="stat" data-filter="active" aria-pressed="false">监控中 <strong id="monitoring-count">{{ overview.monitoring_count }}</strong></button>
+    <button data-filter="issues" aria-pressed="false">需处理 <strong id="abnormal-count" data-has-issues="{{ 'true' if overview.abnormal_count else 'false' }}">{{ overview.abnormal_count }}</strong></button>
+    <button data-filter="paused" aria-pressed="false">已暂停 <strong id="paused-count">{{ cards|selectattr('product.status', 'equalto', 'paused')|list|length }}</strong></button>
+  </div>
+  <label class="search">{{ icon('magnifying-glass') }}<input type="search" placeholder="搜索商品或配置" aria-label="搜索商品或配置"></label>
+  <div class="segmented view-toggle" role="group" aria-label="布局选择">
+    <button data-view-choice="cards" aria-pressed="true" title="卡片" aria-label="卡片">{{ icon('squares-four') }}</button>
+    <button data-view-choice="list" aria-pressed="false" title="列表" aria-label="列表">{{ icon('list-bullets') }}</button>
+  </div>
+</div>
+<p id="sync-warning" role="status" class="notice" hidden></p>
 <section class="product-grid" aria-label="监控商品">
 {% for card in cards %}
-  {% set product = card.product %}{% set latest = card.latest %}
-  <article class="product-card" data-product-id="{{ product.id }}" data-run-id="{{ card.check_state.run_id or '' }}">
+  {% set product = card.product %}{% set state = card.check_state %}
+  {% set path = '/products/' ~ product.id %}
+  <article class="product-card" data-product-id="{{ product.id }}" data-run-id="{{ state.run_id or '' }}"
+           data-status="{{ product.status }}" data-issue="{{ state.has_issue|lower }}" data-sku="{{ product.sku or '' }}">
     <div class="card-toolbar">
-      <div class="card-top"><span class="site">{{ 'DELL · US' if product.source_site == 'dell-us' else product.source_site | upper }}</span>{% if product.status != 'paused' %}<span class="badge {{ product.status }}">{{ '配置待确认' if product.status == 'needs_attention' else '监控中' }}</span>{% endif %}</div>
-      <div class="card-control-stack">
-        <div class="card-controls" aria-label="{{ product.name or '商品' }} 的检查操作">
-          <form action="/products/{{ product.id }}/check" method="post" data-manual-check><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="return_to" value="dashboard"><button class="card-control manual-refresh{{ ' is-checking' if card.check_state.pending else '' }}" type="submit" aria-label="手动刷新 {{ product.name or '商品' }}" aria-busy="{{ 'true' if card.check_state.pending else 'false' }}" title="手动刷新这件商品" {% if card.check_state.pending %}disabled{% endif %}><svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg><svg class="refresh-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle class="spinner-track" cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8"/></svg></button></form>
-          <form class="card-schedule-form" action="/products/{{ product.id }}/pause" method="post">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="return_to" value="dashboard">
-            <details class="card-time-picker" data-saved-time="{{ card.check_time or '' }}"><summary class="check-time" aria-label="{{ product.name or '商品' }} 每天检查时间（北京时间）" title="点击修改北京时间"><span>{{ card.check_time or '设定时间' }}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></summary><div class="time-popover"><p class="time-popover-title">每天检查 · 北京时间</p>{{ time_columns(card.check_time) }}<div class="time-actions"><button type="button" data-cancel-time>取消</button><button class="button primary" type="submit" formaction="/products/{{ product.id }}/check-time">保存</button></div></div></details>
-            <button class="card-control auto-switch" type="submit" role="switch" aria-checked="{{ 'true' if product.status == 'active' else 'false' }}" aria-label="{{ product.name or '商品' }} 自动检查" title="{{ '关闭自动检查' if product.status == 'active' else '开启自动检查' }}" formnovalidate {% if product.status == 'needs_attention' %}disabled{% endif %}><span class="switch-knob"></span></button>
-          </form>
-        </div>
-        <p class="card-check-status" data-kind="{{ card.check_state.status_kind }}" role="status" aria-live="polite">{{ card.check_state.status_text }}</p>
+      <div class="card-top">
+        <span class="site">{{ 'Dell 美国' if product.source_site == 'dell-us' else product.source_site }}</span>
+        <span class="badge">{{ '配置待确认' if product.status == 'needs_attention' else '已暂停' if product.status == 'paused' else '检查异常' if state.has_issue else '监控中' }}</span>
       </div>
+      <a class="link detail-link" href="{{ path }}">查看详情 {{ icon('arrow-right') }}</a>
     </div>
-    <a class="card-select" href="/products/{{ product.id }}" aria-label="查看 {{ product.name or '商品' }} 的详情">
-    <h3>{{ product.name or '等待首次检查' }}</h3>
-    {% if card.configuration_rows %}<dl class="config-rows">{% for label, value in card.configuration_rows %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>{% else %}<p class="config">正在识别商品配置</p>{% endif %}
-    <div class="price-block"><span class="price">{{ card.display_price }}</span><span class="price-change" data-kind="{{ card.price_change.kind }}">{{ card.price_change.text }}</span></div>
+    <a class="card-select" href="{{ path }}" aria-label="查看 {{ product.name or '商品' }} 的详情">
+      <h3>{{ product.name or '等待首次检查' }}</h3>
+      <div class="price-block">
+        <div>
+          <span class="quote-label">{{ '上次可信报价' if state.has_issue else '最近报价' }}</span>
+          <span class="price">{{ state.price }}</span>
+          <div class="price-notes">
+            <span class="price-change" data-kind="{{ state.price_change_kind }}">{{ state.price_change_text }}</span>
+            <span class="card-lowest">{{ state.lowest }}</span>
+          </div>
+        </div>
+        <figure class="trend" data-trend="{{ state.trend|tojson }}" hidden>
+          <svg viewBox="0 0 200 60" aria-hidden="true" preserveAspectRatio="none">
+            <path class="guide" d="M4 6H196 M4 30H196 M4 54H196"/>
+            <polygon/><polyline/><circle cx="196" r="3"/>
+          </svg>
+          <figcaption></figcaption>
+        </figure>
+      </div>
+      {% if card.configuration_rows %}{{ specs(card.configuration_rows) }}{% else %}<p class="muted">暂无配置记录</p>{% endif %}
     </a>
-    {% if card.secondary_rows %}<details class="secondary-config"><summary>其他配置 · {{ card.secondary_rows | length }} 项</summary><dl class="config-rows">{% for label, value in card.secondary_rows %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl></details>{% endif %}
-    <div class="card-bottom"><span class="card-lowest">{% if card.lowest is not none %}最低 {{ '$' if latest.currency == 'USD' else latest.currency ~ ' ' }}{{ '%.2f' | format(card.lowest / 100) }}{% else %}尚无价格记录{% endif %}</span><div class="card-actions"><a class="link" href="/products/{{ product.id }}">查看详情 ↗</a><form action="/products/{{ product.id }}/archive" method="post" data-confirm="移除这张卡片？历史记录会保留。"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="text-button" type="submit">移除</button></form></div></div>
+    {% if card.secondary_rows or card.configuration_rows %}
+    <details class="secondary-config">
+      <summary>{{ icon('sliders-horizontal') }}商品配置 <span>{{ (card.configuration_rows|length) + (card.secondary_rows|length) }} 项</span>{{ icon('caret-down') }}</summary>
+      {% if card.secondary_rows %}{{ specs(card.secondary_rows) }}{% endif %}
+    </details>
+    {% endif %}
+    <div class="check-line">
+      <p class="card-check-status" data-kind="{{ state.status_kind }}" role="status">{{ state.status_text }}</p>
+      <a class="review-link" href="{{ path }}#review" {% if product.status != 'needs_attention' %}hidden{% endif %}>核对配置 {{ icon('arrow-right') }}</a>
+      <a class="failure-link" href="/status" {% if not state.has_issue or product.status == 'needs_attention' %}hidden{% endif %}>查看状态 {{ icon('arrow-right') }}</a>
+    </div>
+    <div class="card-bottom">
+      <div class="card-controls" aria-label="{{ product.name or '商品' }} 的检查操作">
+        <form action="{{ path }}/check" method="post" data-manual-check>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="return_to" value="dashboard">
+          <button class="card-control manual-refresh{{ ' is-checking' if state.pending else '' }}" aria-label="手动刷新 {{ product.name or '商品' }}" aria-busy="{{ state.pending|lower }}" title="立即检查" {% if state.pending %}disabled{% endif %}>
+            <svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>
+            <svg class="refresh-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle class="spinner-track" cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8"/></svg>
+            <span>立即检查</span>
+          </button>
+        </form>
+        <form class="card-schedule-form" action="{{ path }}/pause" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="return_to" value="dashboard">
+          <span>每天</span>
+          <details class="card-time-picker" data-saved-time="{{ card.check_time or '' }}">
+            <summary class="check-time" aria-label="{{ product.name or '商品' }} 每天检查时间（北京时间）" title="点击修改北京时间">{{ icon('clock') }}{{ card.check_time or '设定时间' }}</summary>
+            <div class="time-popover">
+              <p class="time-popover-title">每天检查 · 北京时间</p>
+              {{ time_columns(card.check_time) }}
+              <div class="time-actions"><button type="button" data-cancel-time>取消</button><button class="button primary" type="submit" formaction="{{ path }}/check-time">保存</button></div>
+            </div>
+          </details>
+          <button class="auto-switch" type="submit" role="switch" aria-checked="{{ (product.status == 'active')|lower }}" aria-label="{{ product.name or '商品' }} 自动检查" title="{{ '关闭自动检查' if product.status == 'active' else '开启自动检查' }}" formnovalidate {% if product.status == 'needs_attention' %}disabled{% endif %}><span class="switch-knob"></span></button>
+        </form>
+      </div>
+      <form action="{{ path }}/archive" method="post" data-confirm="将这件商品移到归档？历史记录会保留。">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="text-button" title="移除并归档" aria-label="移除并归档 {{ product.name or '商品' }}">{{ icon('archive') }}</button>
+      </form>
+    </div>
   </article>
 {% endfor %}
 </section>
+<section class="empty" id="no-matches" role="status" hidden>{{ icon('magnifying-glass') }}<h2>没有符合条件的商品</h2><button class="button" data-reset>清除筛选</button></section>
 {% else %}
-<section class="empty"><span class="empty-icon" aria-hidden="true">⌁</span><h2>从第一件商品开始</h2><p>粘贴美国戴尔商品链接，先确认配置和价格，再开始监控。</p><a class="button primary" href="/products/new">添加商品</a></section>
+<section class="empty">{{ icon('shopping-bag') }}<h2>从第一件商品开始</h2><p>粘贴商品链接，确认配置和价格后，设置每天的检查时间。</p><a class="button primary" href="/products/new">添加商品</a></section>
 {% endif %}
 {% endblock %}
