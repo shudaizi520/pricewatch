@@ -1,17 +1,30 @@
 {% extends "base.html" %}
 {% from "_ui.html" import password_field %}
 {% block title %}通知与设置 · PriceWatch{% endblock %}
+{% macro channel_status(channel, saved) %}
+  {% if saved %}
+    <form method="post" action="/settings/notifications/{{ channel }}/enabled" class="channel-actions" data-loading="正在更新…">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="enabled" value="{{ 'false' if channel in channels else 'true' }}">
+      <span class="badge" data-tone="{{ 'ok' if channel in channels else 'neutral' }}">{{ '已启用' if channel in channels else '已暂停' }}</span>
+      <button class="link">{{ '暂停通知' if channel in channels else '恢复通知' }}</button>
+    </form>
+  {% else %}
+    <span class="badge" data-tone="neutral">未配置</span>
+  {% endif %}
+{% endmacro %}
 {% block content %}
-<div class="page-head"><div><h1>通知与设置</h1><p class="muted">管理飞书提醒、数据备份和管理员账号。</p></div></div>
+<div class="page-head"><div><h1>通知与设置</h1><p class="muted">管理通知渠道、数据备份和管理员账号。</p></div></div>
 <div class="preferences">
   <nav class="settings-nav" aria-label="设置选项">
     <a href="#notifications">{{ icon('bell') }}飞书通知</a>
+    <a href="#bark">{{ icon('paper-plane-tilt') }}Bark 推送</a>
     <a href="#backups">{{ icon('database') }}数据备份</a>
     <a href="#account">{{ icon('key') }}账号密码</a>
   </nav>
   <div class="preferences-content">
     <section class="panel" id="notifications">
-      <div class="section-heading"><h2>飞书机器人</h2><span class="badge" data-tone="{{ 'ok' if configured else 'neutral' }}">{{ '已配置' if configured else '未配置' }}</span></div>
+      <div class="section-heading"><h2>飞书机器人</h2>{{ channel_status("feishu", configured) }}</div>
       {% if request.query_params.get('test') == 'sent' %}<div class="notice" role="status">测试消息已发送</div>
       {% elif request.query_params.get('test') %}<div class="error" role="alert">发送失败，请检查 Webhook 和网络</div>{% endif %}
       {% if request.query_params.get('saved') %}<div class="notice" role="status">飞书设置已保存</div>{% endif %}
@@ -22,15 +35,40 @@
         <label>签名密钥（可选）<input type="password" name="feishu_signing_secret" placeholder="{{ '已保存，留空保留' if signing_configured else '仅在机器人开启签名校验时填写' }}" autocomplete="off"></label>
         <div class="bottom-actions">
           <button class="button primary">保存飞书设置</button>
-          {% if configured %}<button class="button" form="test-feishu">{{ icon('paper-plane-tilt') }}<span>发送测试消息</span></button>{% endif %}
+          {% if "feishu" in channels %}<button class="button" form="test-feishu">{{ icon('paper-plane-tilt') }}<span>发送测试消息</span></button>{% endif %}
         </div>
       </form>
-      {% if configured %}
+      {% if "feishu" in channels %}
       <form action="/settings/notifications/test" method="post" id="test-feishu" data-loading="正在发送…">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       </form>
       {% endif %}
       <div class="section-note">{{ icon('info') }}<p>每件商品的目标价和通知方式可在商品详情中单独设置。</p></div>
+    </section>
+    <section class="panel" id="bark">
+      <div class="section-heading"><h2>Bark 推送</h2>{{ channel_status("bark", bark_configured) }}</div>
+      {% set result = request.query_params.get('bark') %}
+      {% if result == 'saved' %}<div class="notice" role="status">已保存并启用 Bark，可发送测试消息确认手机能否收到。</div>
+      {% elif result == 'sent' %}<div class="notice" role="status">Bark 已接受测试消息，请在手机上查看。</div>
+      {% elif result == 'failed' %}<div class="error" role="alert">发送失败，请检查设备密钥和 NAS 的网络连接。</div>
+      {% elif result == 'invalid' %}<div class="error" role="alert">请输入设备密钥或以 https://api.day.app/ 开头的推送链接。</div>{% endif %}
+      <p class="muted">打开 iPhone 上的 Bark，复制首页的推送链接或设备密钥，粘贴到下方。仅支持官方服务 api.day.app。</p>
+      <form action="/settings/bark" method="post" class="settings-form" data-loading="正在保存…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>{{ '更换设备密钥' if bark_configured else '设备密钥或推送链接' }}
+          <input type="password" name="bark_device_key" autocomplete="off" autocapitalize="none" spellcheck="false" required placeholder="{{ '已加密保存，输入新密钥可更换设备' if bark_configured else '粘贴设备密钥或官方推送链接' }}">
+        </label>
+        <div class="bottom-actions">
+          <button class="button primary">{{ '保存并启用' if 'bark' not in channels else '更换设备' }}</button>
+          {% if 'bark' in channels %}<button class="button" form="test-bark">{{ icon('paper-plane-tilt') }}<span>发送测试消息</span></button>{% endif %}
+        </div>
+      </form>
+      {% if 'bark' in channels %}
+      <form action="/settings/bark/test" method="post" id="test-bark" data-loading="正在发送…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      </form>
+      {% endif %}
+      <div class="section-note">{{ icon('info') }}<p>沿用每件商品的提醒设置。若同时启用飞书和 Bark，两个渠道都会收到通知。</p></div>
     </section>
     <section class="panel" id="backups">
       <div class="section-heading">

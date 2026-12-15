@@ -13,7 +13,6 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -22,15 +21,13 @@ from starlette.middleware.sessions import SessionMiddleware
 from pricewatch import __version__
 from pricewatch.config import Settings
 from pricewatch.db.base import Base
-from pricewatch.db.models import Setting
 from pricewatch.db.session import create_engine_and_session
 from pricewatch.fetching.browser import AcquisitionPipeline, BrowserFetcher
 from pricewatch.fetching.http import HttpFetcher
 from pricewatch.runtime import display_available
 from pricewatch.services.backups import BackupService
 from pricewatch.services.checks import CheckService
-from pricewatch.services.crypto import SecretBox
-from pricewatch.services.notifications import NotificationService
+from pricewatch.services.notifications import load_notifiers
 from pricewatch.services.retention import RetentionService
 from pricewatch.services.scheduler import SchedulerService
 from pricewatch.web.routes_auth import router as auth_router
@@ -58,24 +55,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             direct_browser=(BrowserFetcher() if resolved.dell_direct_fallback and upstream_socks
                             else None),
         ),
+        notifiers=load_notifiers(session_factory, resolved.app_secret_key),
     )
     scheduler = SchedulerService(session_factory, checker)
     backups = BackupService(session_factory, resolved.data_dir)
     retention = RetentionService(session_factory)
-    with session_factory() as session:
-        saved_webhook = session.get(Setting, "feishu_webhook")
-        if saved_webhook is not None and saved_webhook.value_text:
-            box = SecretBox(resolved.app_secret_key.get_secret_value())
-            secret = box.decrypt(saved_webhook.value_text)
-            saved_signing = session.get(Setting, "feishu_signing_secret")
-            signing = (
-                SecretStr(box.decrypt(saved_signing.value_text))
-                if saved_signing is not None and saved_signing.value_text
-                else None
-            )
-            checker.notifier = NotificationService(
-                session_factory, SecretStr(secret), signing_secret=signing
-            )
 
     async def maintain() -> None:
         backups.create("daily")
@@ -85,8 +69,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         retention.run(datetime.now(UTC))
 
     async def retry_notifications() -> None:
-        if checker.notifier is not None:
-            checker.notifier.retry_failed()
+        for notifier in (checker.notifiers or {}).values():
+            notifier.retry_failed()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

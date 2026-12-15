@@ -227,7 +227,8 @@ summary::-webkit-details-marker { display: none }
 .preferences-content .panel[hidden] + .panel { margin-top: 0 }
 .preferences-content .section-heading { margin-bottom: 16px; flex-wrap: wrap }
 .preferences-content .settings-form { gap: 24px }
-.preferences-content .bottom-actions { margin-top: 0 }
+.preferences-content .bottom-actions { margin-top: 0; flex-wrap: wrap }
+.channel-actions { display: flex; gap: 12px; align-items: center }
 .section-note { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 16px; align-items: start }
 .retention, .run-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-block: 24px }
 .retention { background: var(--soft); padding: 16px; border-radius: 12px }
@@ -309,7 +310,10 @@ summary::-webkit-details-marker { display: none }
   .retention { font-size: .75rem; padding: 12px }
   .retention dt { font-size: .75rem }
 }
-@media (max-width: 25rem) {
+@media (max-width: 34rem) {
   .settings-nav .icon { display: none }
+  .settings-nav a { font-size: 13px; padding-inline: 2px }
+}
+@media (max-width: 25rem) {
   .archive-item .bottom-actions { gap: 4px }
 }

@@ -1,4 +1,4 @@
-"""Deduplicated delivery to official Feishu/Lark robot webhooks."""
+"""Deduplicated delivery to Feishu/Lark and Bark."""
 
 import base64
 import hashlib
@@ -6,7 +6,7 @@ import hmac
 import re
 import time
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -15,9 +15,13 @@ from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from pricewatch.db.models import NotificationDelivery, Product
+from pricewatch.db.models import NotificationDelivery, Product, Setting
 from pricewatch.domain.events import DomainEvent
 from pricewatch.domain.products import ProductConfiguration
+from pricewatch.services.crypto import SecretBox
+
+Channel = Literal["feishu", "bark"]
+DESTINATIONS: dict[Channel, str] = {"feishu": "feishu_webhook", "bark": "bark_device_key"}
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{20,128}\Z")
 _FEISHU_HOSTS = {"open.feishu.cn", "open.larksuite.com"}
@@ -48,6 +52,41 @@ def normalize_feishu_destination(webhook: str) -> str:
 
 class NotificationTransport(Protocol):
     def send(self, destination: str, title: str, body: str) -> bool: ...
+
+
+def normalize_bark_key(value: str) -> str:
+    """Extract only the key. Never follow a pasted URL or copy its options."""
+    key = value.strip()
+    if key.lower().startswith("https://"):
+        url = urlsplit(key)
+        if url.netloc.lower() != "api.day.app":
+            raise ValueError("仅支持 Bark 官方服务")
+        key = url.path.removeprefix("/").partition("/")[0]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", key):
+        raise ValueError("Bark 设备密钥格式不正确")
+    return key
+
+
+class BarkTransport:
+    def send(self, destination: str, title: str, body: str) -> bool:
+        try:
+            response = httpx.post(
+                "https://api.day.app/push",
+                json={
+                    "device_key": normalize_bark_key(destination),
+                    "title": title,
+                    "body": body.encode()[:2400].decode(errors="ignore"),
+                    "group": "PriceWatch",
+                },
+                timeout=10,
+                follow_redirects=False,
+            )
+            data = response.json()
+            return (
+                response.status_code == 200 and isinstance(data, dict) and data.get("code") == 200
+            )
+        except (httpx.HTTPError, ValueError, TypeError):
+            return False
 
 
 class FeishuTransport:
@@ -139,7 +178,7 @@ def _message_configuration(record: dict[str, object] | None) -> list[str]:
     return [f"配置: {summary}"] if isinstance(summary, str) and summary.strip() else ["配置待确认"]
 
 
-def format_message(event: DomainEvent, product: Product) -> str:
+def format_message(event: DomainEvent, product: Product, channel: Channel = "feishu") -> str:
     name = product.name or "监控商品"
     if event.kind == "check_failed":
         category = event.new.get("category") or "未知错误"
@@ -156,7 +195,8 @@ def format_message(event: DomainEvent, product: Product) -> str:
         "configuration_changed": "配置变化 请确认",
         "check_recovered": "检查已恢复",
     }
-    lines = [f"{name} · {labels.get(event.kind, event.kind)}", "", *config, ""]
+    heading = f"{name} · {labels.get(event.kind, event.kind)}"
+    lines: list[str] = []
     previous = event.old.get("price_minor")
     current = event.new.get("price_minor")
     currency = event.new.get("currency") or "USD"
@@ -194,10 +234,29 @@ def format_message(event: DomainEvent, product: Product) -> str:
         if old_description or new_description:
             lines.append(f"原配置: {old_description or '未知'}")
             lines.append(f"新配置: {new_description or '未知'}")
-    lines.extend(
-        [f"北京时间: {time}", f"商品链接: {product.canonical_url or product.requested_url}"]
+    lines.append(f"北京时间: {time}")
+    if channel == "bark":
+        return "\n".join([heading, *lines, *config])
+    lines.append(f"商品链接: {product.canonical_url or product.requested_url}")
+    return "\n".join([heading, "", *config, "", *lines])
+
+
+def delivery_key(event: DomainEvent, channel: Channel) -> str:
+    # Preserve existing Feishu delivery IDs across upgrades.
+    key = event.key()
+    return key if channel == "feishu" else hashlib.sha256(f"{channel}:{key}".encode()).hexdigest()
+
+
+def queued_delivery(event: DomainEvent, product: Product, channel: Channel) -> NotificationDelivery:
+    return NotificationDelivery(
+        product_id=product.id,
+        event_key=delivery_key(event, channel),
+        event_type=event.kind,
+        destination_type=channel,
+        status="pending",
+        attempts=0,
+        message_text=format_message(event, product, channel),
     )
-    return "\n".join(lines)
 
 
 class NotificationService:
@@ -207,83 +266,112 @@ class NotificationService:
         webhook: SecretStr,
         transport: NotificationTransport | None = None,
         signing_secret: SecretStr | None = None,
+        *,
+        channel: Channel = "feishu",
     ) -> None:
         self.factory = factory
-        self.destination = normalize_feishu_destination(webhook.get_secret_value())
-        self.transport = transport or (
-            FeishuSignedTransport(webhook.get_secret_value(), signing_secret)
-            if signing_secret is not None
-            else FeishuTransport(webhook.get_secret_value())
-        )
+        self.channel = channel
+        self.transport: NotificationTransport
+        raw = webhook.get_secret_value()
+        if channel == "bark":
+            self.destination = normalize_bark_key(raw)
+            self.transport = transport or BarkTransport()
+        else:
+            self.destination = normalize_feishu_destination(raw)
+            self.transport = transport or (
+                FeishuSignedTransport(raw, signing_secret)
+                if signing_secret is not None
+                else FeishuTransport(raw)
+            )
 
     def test_feishu(self, webhook: SecretStr | None = None) -> DeliveryResult:
         target = webhook.get_secret_value() if webhook else self.destination
         normalize_feishu_destination(target)
+        return self._send(target, "PriceWatch 测试", "飞书通知已连接。")
+
+    def test_bark(self) -> DeliveryResult:
+        return self._send(
+            normalize_bark_key(self.destination), "PriceWatch 测试", "Bark 通知已连接。"
+        )
+
+    def _send(self, destination: str, title: str, message: str) -> DeliveryResult:
         try:
-            sent = self.transport.send(target, "PriceWatch 测试", "飞书通知已连接。")
+            sent = self.transport.send(destination, title, message)
         except Exception:
-            return DeliveryResult(False, "failed")
+            sent = False
         return DeliveryResult(sent, "sent" if sent else "failed")
 
     def deliver(self, event: DomainEvent) -> DeliveryResult:
-        key = event.key()
+        key = delivery_key(event, self.channel)
         with self.factory.begin() as session:
             row = session.scalar(
                 select(NotificationDelivery).where(NotificationDelivery.event_key == key)
             )
-            product = session.get(Product, event.product_id)
-            if product is None or not product.notifications_enabled:
-                return DeliveryResult(False, "disabled")
-            if row is not None and (row.status == "sent" or row.attempts >= 3):
-                return DeliveryResult(False, row.status)
             if row is None:
-                row = NotificationDelivery(
-                    product_id=event.product_id, event_key=key, event_type=event.kind
-                )
+                product = session.get(Product, event.product_id)
+                if product is None or not product.notifications_enabled:
+                    return DeliveryResult(False, "disabled")
+                row = queued_delivery(event, product, self.channel)
                 session.add(row)
-            row.attempts = (row.attempts or 0) + 1
-            row.status = "pending"
-            message = format_message(event, product)
-            row.message_text = message
-        try:
-            sent = self.transport.send(self.destination, "PriceWatch", message)
-        except Exception:
-            sent = False
+                session.flush()
+            identifier = row.id
+        return self._attempt(identifier)
+
+    def _attempt(self, identifier: int) -> DeliveryResult:
         with self.factory.begin() as session:
-            row = session.scalar(
-                select(NotificationDelivery).where(NotificationDelivery.event_key == key)
-            )
-            if row is not None:
-                row.status = "sent" if sent else "failed"
-                row.last_error = None if sent else "通知发送失败 请检查飞书配置或网络"
-        return DeliveryResult(sent, "sent" if sent else "failed")
+            row = session.get(NotificationDelivery, identifier)
+            if row is None or row.destination_type != self.channel or not row.product_id:
+                return DeliveryResult(False, "disabled")
+            if row.status not in ("pending", "failed") or row.attempts >= 3 or not row.message_text:
+                return DeliveryResult(False, row.status)
+            product = session.get(Product, row.product_id)
+            if product is None or not product.notifications_enabled:
+                row.status = "cancelled"
+                return DeliveryResult(False, "disabled")
+            row.attempts += 1
+            row.status = "pending"
+            message = row.message_text
+        result = self._send(self.destination, "PriceWatch", message)
+        with self.factory.begin() as session:
+            row = session.get(NotificationDelivery, identifier)
+            if row is not None and row.status == "pending":
+                row.status = result.status
+                label = "Bark" if self.channel == "bark" else "飞书"
+                row.last_error = None if result.sent else f"通知发送失败 请检查{label}配置或网络"
+        return result
 
     def retry_failed(self) -> int:
-        """Retry prior messages without creating a new logical event."""
+        """Retry only this destination's messages without creating new events."""
         with self.factory() as session:
             identifiers = session.scalars(
                 select(NotificationDelivery.id).where(
+                    NotificationDelivery.destination_type == self.channel,
                     NotificationDelivery.status.in_(("failed", "pending")),
                     NotificationDelivery.attempts < 3,
                 )
             ).all()
-        delivered = 0
-        for identifier in identifiers:
-            with self.factory.begin() as session:
-                row = session.get(NotificationDelivery, identifier)
-                if row is None or row.status not in ("failed", "pending") or not row.message_text:
-                    continue
-                row.attempts += 1
-                row.status = "pending"
-                message = row.message_text
-            try:
-                sent = self.transport.send(self.destination, "PriceWatch", message)
-            except Exception:
-                sent = False
-            with self.factory.begin() as session:
-                row = session.get(NotificationDelivery, identifier)
-                if row is not None:
-                    row.status = "sent" if sent else "failed"
-                    row.last_error = None if sent else "通知发送失败 请检查飞书配置或网络"
-            delivered += int(sent)
-        return delivered
+        return sum(self._attempt(identifier).sent for identifier in identifiers)
+
+
+def load_notifiers(
+    factory: sessionmaker[Session], secret: SecretStr
+) -> dict[Channel, NotificationService]:
+    result: dict[Channel, NotificationService] = {}
+    box = SecretBox(secret.get_secret_value())
+    with factory() as session:
+        for channel, key in DESTINATIONS.items():
+            row = session.get(Setting, key)
+            if not row or not row.value_text or not (row.value_json or {}).get("enabled", True):
+                continue
+            signing = None
+            if channel == "feishu":
+                saved = session.get(Setting, "feishu_signing_secret")
+                if saved and saved.value_text:
+                    signing = SecretStr(box.decrypt(saved.value_text))
+            result[channel] = NotificationService(
+                factory,
+                SecretStr(box.decrypt(row.value_text)),
+                signing_secret=signing,
+                channel=channel,
+            )
+    return result

@@ -1312,3 +1312,42 @@ async def test_old_recipe_survives_cosmetic_drift_without_changing_saved_choices
     assert not outcome.events
     with factory() as session:
         assert session.get(Product, product_id).dell_selection == {"Graphics Card": "RTX 5090"}
+
+
+@pytest.mark.parametrize("failed", ["feishu", "bark"])
+def test_notification_channels_queue_and_retry_independently(check_service, monkeypatch, failed):
+    import httpx
+    from pydantic import SecretStr
+
+    from pricewatch.services.notifications import NotificationService
+
+    checker, factory, product_id = check_service
+    calls = []
+
+    def fake_post(url, **kwargs):
+        channel = "bark" if url == "https://api.day.app/push" else "feishu"
+        calls.append(channel)
+        if channel == failed and calls.count(channel) == 1:
+            raise httpx.ReadTimeout("temporary timeout")
+        return httpx.Response(200, json={"code": 200 if channel == "bark" else 0})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    checker.notifiers = {
+        "feishu": NotificationService(factory, SecretStr("feishu://0123456789abcdef0123456789")),
+        "bark": NotificationService(factory, SecretStr("testkey1234"), channel="bark"),
+    }
+    outcome = checker.accept_snapshot(product_id, snapshot())
+    assert calls == ["feishu", "bark"]
+    with factory() as session:
+        rows = session.scalars(select(NotificationDelivery)).all()
+        assert len(rows) == 2
+        assert {row.destination_type for row in rows if row.status == "failed"} == {failed}
+        assert rows[0].event_key == outcome.events[0].key()
+        assert "testkey1234" not in str([row.message_text for row in rows])
+    for channel, service in checker.notifiers.items():
+        assert service.retry_failed() == int(channel == failed)
+    checker._notify(outcome.events)
+    assert calls == ["feishu", "bark", failed]
+    checker.notifiers.pop("feishu")
+    checker.accept_snapshot(product_id, snapshot(amount=250000))
+    assert calls[3:] == ["bark"]
