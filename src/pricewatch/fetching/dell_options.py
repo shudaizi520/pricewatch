@@ -6,18 +6,24 @@ from bs4 import BeautifulSoup
 from bs4.element import Tag
 from playwright.async_api import Locator, Page, Response
 
+from pricewatch.domain.dell_specs import RULES, clean, group_name, resolve_choice, same_choice
 from pricewatch.fetching.http import AcquisitionError
 from pricewatch.fetching.types import ConfiguredOffer
+
+GROUP_SELECTOR = '[role="group"][aria-label], [role="radiogroup"][aria-label]'
+SEMANTIC = '[role="radio"][aria-checked], button[aria-pressed], [role="button"][aria-pressed]'
 
 
 def _groups(html: str) -> dict[str, Tag]:
     soup = BeautifulSoup(html, "lxml")
     groups: dict[str, Tag] = {}
-    for group in soup.select('[role="group"][aria-label]'):
-        if not isinstance(group, Tag):
+    for group in soup.select(GROUP_SELECTOR):
+        name = group_name(str(group.get("aria-label", "")))
+        if not name:
             continue
-        name = str(group.get("aria-label", "")).strip()
-        if not name or not group.select(".option-grid-wrapper"):
+        if not group.select_one(".option-grid-wrapper") and (
+            name not in RULES.vocabulary.groups or not group.select_one(SEMANTIC)
+        ):
             continue
         if name in groups:
             raise ValueError(f"重复的戴尔配置分组: {name}")
@@ -27,20 +33,30 @@ def _groups(html: str) -> dict[str, Tag]:
 
 def _options(group: Tag) -> list[tuple[str, bool]]:
     options: list[tuple[str, bool]] = []
-    for wrapper in group.select(".option-grid-wrapper"):
-        title = wrapper.select_one('[data-test-id="option-title"]')
-        button = wrapper.select_one('[role="button"]')
-        if not isinstance(title, Tag) or not isinstance(button, Tag):
+    wrappers = group.select(".option-grid-wrapper")
+    for wrapper in wrappers or group.select(SEMANTIC):
+        button = (
+            wrapper.select_one('[role="button"], button, [role="radio"]') if wrappers else wrapper
+        )
+        if not isinstance(button, Tag):
             continue
-        label = title.get_text(" ", strip=True)
+        title = wrapper.select_one(RULES.titles)
+        if title:
+            label = title.get_text(" ", strip=True)
+        elif not wrappers:
+            label = str(button.get("aria-label") or button.get_text(" ", strip=True)).strip()
+        else:
+            continue
         if not label:
             raise ValueError("戴尔配置选项名称为空")
         indicator = wrapper.select_one(".price.scoprice")
-        selected = (
-            isinstance(indicator, Tag)
-            and indicator.get_text(" ", strip=True).casefold() == "selected"
-        )
-        options.append((label, selected))
+        flag = button.get("aria-checked", button.get("aria-pressed"))
+        marked = indicator is not None and clean(indicator.get_text(" ", strip=True)) in {
+            clean(s) for s in RULES.vocabulary.selected_labels
+        }
+        if marked and flag == "false":
+            raise ValueError("戴尔配置选中标记冲突")
+        options.append((label, marked or flag == "true"))
     return options
 
 
@@ -99,7 +115,9 @@ async def settled_offer(
     stable_reads = 0
     for _ in range(20):
         selected = selected_from_html(await page.content())
-        if any(selected.get(group) != label for group, label in recipe.items()):
+        if any(
+            not same_choice(group, label, selected.get(group)) for group, label in recipe.items()
+        ):
             raise ValueError("戴尔最终选中配置与要求不符")
         try:
             price = active_price_minor(await page.evaluate("document.body.innerText"))
@@ -124,14 +142,48 @@ async def settled_offer(
     raise ValueError("戴尔配置价格未稳定显示")
 
 
+async def _locate_option(page: Page, group: str, label: str) -> Locator:
+    option_group = page.get_by_role("group", name=group, exact=True)
+    wrappers = option_group.locator(".option-grid-wrapper")
+    if not await wrappers.count():
+        # A new layout can use a renamed accessible group or pure radio buttons.
+        current = _groups(await page.content()).get(group)
+        if current is None:
+            raise ValueError(f"戴尔分组定位失败: {group}")
+        option_group = page.get_by_role(
+            "radiogroup" if current["role"] == "radiogroup" else "group",
+            name=str(current["aria-label"]),
+            exact=True,
+        )
+        wrappers = option_group.locator(".option-grid-wrapper")
+    matches = []
+    legacy = await wrappers.count()
+    nodes = wrappers if legacy else option_group.locator(SEMANTIC)
+    for index in range(await nodes.count()):
+        node = nodes.nth(index)
+        title = node.locator(RULES.titles)
+        if await title.count() == 1:
+            text = await title.inner_text()
+        elif not legacy:
+            text = await node.get_attribute("aria-label") or await node.inner_text()
+        else:
+            continue
+        if clean(text) == clean(label):
+            matches.append(
+                node.locator('[role="button"], button, [role="radio"]') if legacy else node
+            )
+    if len(matches) != 1:
+        raise ValueError(f"戴尔配置定位失败: {group} / {label}")
+    return matches[0]
+
+
 async def apply_selection(page: Page, recipe: dict[str, str]) -> ConfiguredOffer:
     if not recipe:
         raise ValueError("请选择至少一个戴尔配置")
     last_offer: ConfiguredOffer | None = None
     for group, label in recipe.items():
         catalog = await read_catalog(page)
-        if label not in catalog.get(group, []):
-            raise ValueError(f"戴尔配置已不存在或不唯一: {group} / {label}")
+        label = resolve_choice(group, label, catalog.get(group, []))
         selected = selected_from_html(await page.content())
         if selected.get(group) == label:
             continue
@@ -141,17 +193,7 @@ async def apply_selection(page: Page, recipe: dict[str, str]) -> ConfiguredOffer
             # Some Dell pages expose options before any initial purchase price.
             # The click must then produce its own completed quote before acceptance.
             baseline_price = None
-        option_group = page.get_by_role("group", name=group, exact=True)
-        wrappers = option_group.locator(".option-grid-wrapper")
-        matching = []
-        for index in range(await wrappers.count()):
-            wrapper = wrappers.nth(index)
-            title = wrapper.locator('[data-test-id="option-title"]')
-            if await title.count() == 1 and (await title.inner_text()).strip() == label:
-                matching.append(wrapper)
-        if len(matching) != 1:
-            raise ValueError(f"戴尔配置定位失败: {group} / {label}")
-        button = matching[0].locator('[role="button"]')
+        button = await _locate_option(page, group, label)
         get_attribute = getattr(button, "get_attribute", None)
         option_id = await get_attribute("data-option-id") if callable(get_attribute) else None
         legacy_accept = (
@@ -219,7 +261,10 @@ async def apply_selection(page: Page, recipe: dict[str, str]) -> ConfiguredOffer
         try:
             await choose_option()
             last_offer = await settled_offer(
-                page, {group: label}, baseline_price, changed=True,
+                page,
+                {group: label},
+                baseline_price,
+                changed=True,
                 quote_responses=quote_responses,
             )
         finally:
@@ -229,6 +274,9 @@ async def apply_selection(page: Page, recipe: dict[str, str]) -> ConfiguredOffer
                 remove_listener("response", record_response)
     if last_offer is None:
         return await settled_offer(page, recipe, baseline_price=None, changed=False)
-    if any(last_offer.selected.get(group) != label for group, label in recipe.items()):
+    if any(
+        not same_choice(group, label, last_offer.selected.get(group))
+        for group, label in recipe.items()
+    ):
         raise ValueError("戴尔最终选中配置与要求不符")
     return last_offer

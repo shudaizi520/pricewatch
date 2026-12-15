@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from pricewatch.domain.dell_specs import group_name, spec_key
+
 
 def _normalize(value: str | None) -> str:
     if not value:
@@ -103,16 +105,18 @@ class ProductConfiguration:
         )
 
     def fingerprint(self) -> str:
+        groups = {"cpu": "Processor", "gpu": "Graphics Card", "memory": "Memory",
+                  "storage": "Storage", "display": "Displays", "os": "Operating System"}
         parts: dict[str, object] = {
-            key: _normalize(getattr(self, key))
+            key: spec_key(groups[key], getattr(self, key) or "")
             for key in ("cpu", "gpu", "memory", "storage", "display", "os")
         }
         parts["extras"] = {
-            key: (
+            group_name(key): (
                 "dellwindowsapplication"
                 if _normalize(key) == "systemsmanagement"
                 and _normalize(value) in _BUNDLED_SOFTWARE_DESCRIPTIONS
-                else _normalize(value)
+                else spec_key(group_name(key), value)
             )
             for key, value in sorted(self.extras.items())
             if _normalize(key) not in _NON_PRICE_EXTRA_GROUPS

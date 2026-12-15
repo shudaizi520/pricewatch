@@ -26,6 +26,9 @@
   <h2>{{ icon('warning-circle') }}配置变化，已暂停比较</h2>
   {% if pending %}
     <p class="muted">请核对两次记录。确认后商品将保持暂停，需重新开启自动检查。</p>
+    {% if pending.configuration and pending.configuration.sku and pending.configuration.sku != product.sku %}
+    <p class="notice">商品编号已变化　{{ product.sku or '未知' }} → {{ pending.configuration.sku }}。确认后将使用新商品链接，历史报价会保留。</p>
+    {% endif %}
     <div class="config-compare">
       {% for title, item, name, rows, other in [
         ('原商品', latest, product.name, configuration_rows, pending_rows),
@@ -53,6 +56,7 @@
       {% for action, label in [('adopt','这是同一商品 · 更新基准'), ('separate','作为新商品 · 暂停旧商品')] if action == 'adopt' or not product.dell_selection %}
       <form action="{{ path }}/confirm-configuration" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="{{ action }}">
+        <input type="hidden" name="pending_id" value="{{ pending.id }}">
         <button class="button {{ 'primary' if action == 'adopt' }}">{{ label }}</button>
       </form>
       {% endfor %}

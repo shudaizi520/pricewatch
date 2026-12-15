@@ -11,16 +11,20 @@ from pathlib import Path
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from httpx import URL
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, load_only
 
 from pricewatch.adapters.base import ExtractionError
 from pricewatch.db.models import Administrator, CheckRun, Observation, Product, Setting
+from pricewatch.domain.dell_specs import same_choice
 from pricewatch.domain.events import DomainEvent
 from pricewatch.domain.products import Money, ProductSnapshot
+from pricewatch.fetching.dell_entries import offer_id, recover_entry, validate_model
 from pricewatch.fetching.dell_options import catalog_from_html
 from pricewatch.fetching.http import AcquisitionError
 from pricewatch.fetching.safety import UnsafeUrlError, validate_public_url
+from pricewatch.fetching.types import AcquiredPage
 from pricewatch.services.scheduler import check_time_key, parse_check_time
 from pricewatch.web.configuration import configuration_rows, secondary_configuration_rows
 from pricewatch.web.dependencies import csrf_token, require_admin, verify_csrf
@@ -284,7 +288,16 @@ async def product_options(
         pipeline = request.app.state.check_service.pipeline
         if pipeline is None:
             raise ValueError("检查器尚未启动")
-        acquired = await pipeline.browser.fetch(target, dell_catalog=True)
+
+        async def read_catalog(entry: URL) -> AcquiredPage:
+            if hasattr(pipeline, "dell_catalog"):
+                return await pipeline.dell_catalog(entry)  # type: ignore[no-any-return]
+            return await pipeline.browser.fetch(entry, dell_catalog=True)  # type: ignore[no-any-return]
+
+        working, acquired = await recover_entry(target, read_catalog)
+        validate_model(target, URL(acquired.final_url))
+        if offer_id(target) and offer_id(URL(acquired.final_url)) not in {None, offer_id(target)}:
+            raise ValueError("戴尔跳转到了其他商品编号, 请核对链接")
         catalog = catalog_from_html(acquired.html)
         if not catalog:
             raise ValueError("戴尔页面未提供可选配置")
@@ -306,6 +319,7 @@ async def product_options(
         str(target),
         catalog,
         datetime.now(UTC) + timedelta(minutes=15),
+        working,
     )
     return templates.TemplateResponse(
         request=request,
@@ -327,6 +341,7 @@ async def product_preview(
     admin = require_admin(request)
     try:
         target = validate_public_url(url)
+        working = target
         recipe: dict[str, str] | None = None
         if catalog_token:
             entry = request.app.state.option_catalogs.get(catalog_token)
@@ -337,6 +352,8 @@ async def product_preview(
                 or entry[3] < datetime.now(UTC)
             ):
                 raise ValueError("配置选择已过期, 请重新读取")
+            if len(entry) > 4:
+                working = entry[4]
             form = await request.form()
             recipe = {}
             for group, choices in entry[2].items():
@@ -351,10 +368,22 @@ async def product_preview(
         if pipeline is None:
             raise ValueError("检查器尚未启动")
         adapter = request.app.state.check_service.registry.for_url(target)
-        if recipe:
-            _, snapshot = await pipeline.acquire(target, adapter, dell_selection=recipe)
-        else:
-            _, snapshot = await pipeline.acquire(target, adapter)
+
+        async def quote(entry_url: URL) -> ProductSnapshot:
+            if recipe:
+                _, result = await pipeline.acquire(entry_url, adapter, dell_selection=recipe)
+            else:
+                _, result = await pipeline.acquire(entry_url, adapter)
+            return result  # type: ignore[no-any-return]
+
+        working, snapshot = await recover_entry(working, quote)
+        validate_model(target, URL(snapshot.canonical_url))
+        if offer_id(target) and offer_id(target) != snapshot.identity.sku:
+            raise ValueError("戴尔返回的商品编号与链接不符, 请核对链接")
+        if recipe and any(
+            not same_choice(k, v, snapshot.configuration.extras.get(k)) for k, v in recipe.items()
+        ):
+            raise ValueError("戴尔返回的配置与选择不符, 未采用默认报价")
     except (UnsafeUrlError, ValueError, RuntimeError, AcquisitionError, ExtractionError) as error:
         return templates.TemplateResponse(
             request=request,
@@ -374,6 +403,7 @@ async def product_preview(
         datetime.now(UTC) + timedelta(minutes=15),
         recipe,
         str(target),
+        working,
     )
     return templates.TemplateResponse(
         request=request,
@@ -412,7 +442,17 @@ async def product_confirm(
             )
         ).all()
         for existing in candidates:
-            if existing.dell_selection == recipe and existing.status != "archived":
+            if existing.status != "archived" and (
+                existing.dell_selection == recipe
+                or (
+                    recipe
+                    and existing.dell_selection
+                    and recipe.keys() == existing.dell_selection.keys()
+                    and all(
+                        same_choice(k, v, existing.dell_selection[k]) for k, v in recipe.items()
+                    )
+                )
+            ):
                 return RedirectResponse(f"/products/{existing.id}", status_code=303)
         product = Product(
             source_site=snapshot.identity.site,
@@ -426,7 +466,12 @@ async def product_confirm(
         session.add(product)
         session.flush()
         product_id = product.id
-    request.app.state.check_service.accept_snapshot(product_id, snapshot, trigger="initial")
+    request.app.state.check_service.accept_snapshot(
+        product_id,
+        snapshot,
+        trigger="initial",
+        successful_entry=entry[5] if len(entry) > 5 else None,
+    )
     request.app.state.scheduler.schedule_product(product_id)
     return RedirectResponse(f"/products/{product_id}", status_code=303)
 
@@ -684,6 +729,7 @@ async def confirm_configuration(
     request: Request,
     product_id: int,
     action: str = Form("adopt"),
+    pending_id: int | None = Form(None),
     submitted_csrf: str = Form(alias="csrf_token"),
 ) -> Response:
     verify_csrf(request, submitted_csrf)
@@ -707,6 +753,8 @@ async def confirm_configuration(
         )
         if pending is None:
             raise HTTPException(409, "没有待确认的新配置")
+        if pending_id is not None and pending_id != pending.id:
+            raise HTTPException(409, "待确认记录已更新, 请刷新并重新核对")
         pending_configuration = pending.configuration or {}
         structured_configuration = {
             key: value
@@ -746,6 +794,13 @@ async def confirm_configuration(
             pending.trusted = True
             product.configuration = structured_configuration
             product.configuration_fingerprint = pending.configuration_fingerprint
+            if (
+                product.source_site == "dell-us"
+                and pending_configuration.get("sku")
+                and pending_configuration["sku"] != product.sku
+                and pending_configuration.get("canonical_url")
+            ):
+                product.requested_url = pending_configuration["canonical_url"]
             product.sku = pending_configuration.get("sku") or product.sku
             product.name = pending_configuration.get("name") or product.name
             product.canonical_url = (

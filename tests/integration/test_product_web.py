@@ -300,6 +300,8 @@ async def test_status_shows_safe_http_failure_detail_after_check(admin_client):
     response = await admin_client.get("/status")
     assert response.status_code == 200
     assert "HTTP 403" in response.text
+    assert "网站拒绝访问" in response.text
+    assert "内置规则" in response.text
     assert "北京时间" in response.text
     assert "UTC" not in response.text
 
@@ -1581,3 +1583,47 @@ async def test_theme_can_change_without_navigating_away_from_settings(admin_clie
     page = BeautifulSoup((await admin_client.get("/settings")).text, "lxml")
     assert page.select_one('button[value="dark"]')["aria-pressed"] == "true"
     assert page.select_one('nav a[aria-current="page"]')["href"] == "/settings"
+
+
+@pytest.mark.anyio
+async def test_replacement_sku_is_visible_and_needs_current_confirmation(admin_client):
+    app = admin_client._transport.app
+    base = "https://www.dell.com/en-us/shop/desktop-computers/spd/example/"
+    with app.state.session_factory.begin() as session:
+        product = Product(
+            source_site="dell-us", requested_url=base+"first", name="Example",
+            sku="first", status="active", dell_selection={"Graphics Card": "RTX 5090"},
+        )
+        session.add(product)
+        session.flush()
+        key = product.id
+
+    def observe(sku):
+        app.state.check_service.accept_snapshot(key, ProductSnapshot(
+            ProductIdentity("dell-us",sku), base+sku, "Example",
+            ProductConfiguration(gpu="RTX 5090",extras={"Graphics Card":"RTX 5090"}),
+            Money("USD",123400),
+        ))
+
+    observe("first")
+    observe("second")
+    page = await admin_client.get(f"/products/{key}")
+    assert "second" in page.text
+    old = BeautifulSoup(page.text,"html.parser").select_one('[name=pending_id]')["value"]
+    observe("third")
+    form = {"csrf_token":csrf(page.text), "pending_id":old}
+    action = f"/products/{key}/confirm-configuration"
+    assert (await admin_client.post(action,data=form)).status_code == 409
+    page = await admin_client.get(f"/products/{key}")
+    assert "third" in page.text
+    form["pending_id"] = BeautifulSoup(page.text,"html.parser").select_one('[name=pending_id]')[
+        "value"
+    ]
+    assert (await admin_client.post(action,data=form)).status_code == 303
+    with app.state.session_factory() as session:
+        product = session.get(Product,key)
+        assert product.sku == "third" and product.requested_url == base+"third"
+        assert product.status == "paused" and product.dell_selection == {"Graphics Card":"RTX 5090"}
+        assert session.scalar(select(func.count()).select_from(Observation).where(
+            Observation.trusted.is_(True)
+        )) == 2

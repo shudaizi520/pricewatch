@@ -1,5 +1,6 @@
 """Short-lived Chromium fallback with an origin-pinned network policy."""
 
+import json
 import re
 from collections.abc import Callable
 from contextlib import AsyncExitStack
@@ -11,54 +12,81 @@ from playwright.async_api import Page, Response, Route, async_playwright
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from pricewatch.adapters.base import ExtractionError, ProductAdapter
+from pricewatch.domain.dell_specs import CORE_GROUPS, RULES
 from pricewatch.domain.products import ProductSnapshot
-from pricewatch.fetching.dell_options import apply_selection
+from pricewatch.fetching.dell_entries import (
+    DellConfiguratorUnavailable as DellConfiguratorUnavailable,
+)
+from pricewatch.fetching.dell_entries import linked_entries, offer_id, validate_model
+from pricewatch.fetching.dell_options import (
+    GROUP_SELECTOR,
+    SEMANTIC,
+    apply_selection,
+    selected_from_html,
+)
 from pricewatch.fetching.http import AcquisitionError, HttpFetcher
 from pricewatch.fetching.safety import Resolver, UnsafeUrlError, public_addresses, system_resolver
 from pricewatch.fetching.socks_proxy import SafeSocksProxy
 from pricewatch.fetching.types import AcquiredPage
 
+# Use the same group vocabulary as the parser. A heading alone never means
+# a configurator is ready. The final quote is validated separately.
+DELL_OPTIONS_READY_SCRIPT = r"""() => {
+  const rules = RULES_JSON;
+  const norm = s => s.replace(/[™®©]/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const groups = new Set();
+  const marked = node => rules.markers.includes(norm(node.textContent));
+  for (const group of document.querySelectorAll(rules.groups)) {
+    const key = rules.aliases[norm(group.getAttribute('aria-label'))];
+    if (!key) continue;
+    if (group.querySelector('[aria-checked=true], [aria-pressed=true]') ||
+        [...group.querySelectorAll('.price.scoprice')].some(marked)) groups.add(key);
+  }
+  if (rules.required.every(key => groups.has(key))) return true;
+  if (groups.size) return false;
+  // Legacy pages may omit accessible group names entirely.
+  const titles = [...document.querySelectorAll('.option-grid-item')]
+    .filter(card => [...card.querySelectorAll('.price.scoprice')].some(marked))
+    .map(card => norm(card.querySelector(rules.titles)?.textContent || ''));
+  const has = pattern => titles.some(title => pattern.test(title));
+  return has(/Core\s*(?:Ultra|i[3579])|Ryzen/i) && has(/RTX\W*\d{4}|Radeon/i) &&
+    has(/\d+\s*GB.*\bDDR/i) && has(/\d+\s*(?:TB|GB).*(?:SSD|M\.2)/i);
+}""".replace(
+    "RULES_JSON",
+    json.dumps(
+        {
+            "groups": GROUP_SELECTOR,
+            "aliases": RULES.aliases,
+            "required": CORE_GROUPS,
+            "titles": RULES.titles,
+            "markers": [label.lower() for label in RULES.vocabulary.selected_labels],
+        }
+    ),
+)
+
 DELL_READY_SCRIPT = r"""() => {
-  const selected = [...document.querySelectorAll('.option-grid-item')]
-    .filter(card => card.querySelector('.price.scoprice')?.textContent.trim() === 'Selected')
-    .map(card => card.querySelector('[data-test-id="option-title"]')?.textContent.trim() || '');
-  const has = pattern => selected.some(title => pattern.test(title));
-  if (!has(/Core\s*(?:Ultra|i[3579])|Ryzen/i) || !has(/RTX\W*\d{4}|Radeon/i) ||
-      !has(/\d+\s*GB.*\bDDR/i) || !has(/\d+\s*(?:TB|GB).*(?:SSD|M\.2)/i)) return false;
+  if (!(READY)()) return false;
   const products = [...document.querySelectorAll('script[type="application/ld+json"]')]
     .flatMap(node => {
       try {
         const value = JSON.parse(node.textContent);
-        return Array.isArray(value) ? value : [value];
+        const rows = Array.isArray(value) ? value : [value];
+        return rows.flatMap(row =>
+          Array.isArray(row?.["@graph"]) ? [row, ...row["@graph"]] : [row]);
       } catch { return []; }
     });
   const product = products.find(value => value?.['@type'] === 'Product');
-  const offer = product?.offers;
+  const offers = product?.offers;
+  const offer = Array.isArray(offers) && offers.length === 1 ? offers[0] : offers;
   const visible = document.body?.innerText.match(/Dell Price\s*\$([\d,]+\.\d{2})/i);
   if (!offer || offer.priceCurrency?.toUpperCase() !== 'USD' || !visible) return false;
   return Math.abs(Number(offer.price) - Number(visible[1].replaceAll(',', ''))) < 0.005;
-}"""
+}""".replace("READY", DELL_OPTIONS_READY_SCRIPT)
 
-DELL_OPTIONS_READY_SCRIPT = r"""() => {
-  const selected = [...document.querySelectorAll('.option-grid-item')]
-    .filter(card => card.querySelector('.price.scoprice')?.textContent.trim() === 'Selected')
-    .map(card => card.querySelector('[data-test-id="option-title"]')?.textContent.trim() || '');
-  const has = pattern => selected.some(title => pattern.test(title));
-  return has(/Core\s*(?:Ultra|i[3579])|Ryzen/i) && has(/RTX\W*\d{4}|Radeon/i) &&
-    has(/\d+\s*GB.*\bDDR/i) && has(/\d+\s*(?:TB|GB).*(?:SSD|M\.2)/i);
-}"""
-
-DELL_CONFIG_READY_SCRIPT = r"""() => {
-  const jquery = window.jQuery;
-  const events = jquery?._data?.(document, 'events');
-  return Boolean(events?.click?.some(event =>
-    event.selector?.includes('.detailed-option')
-  ));
-}"""
-
-
-class DellConfiguratorUnavailable(AcquisitionError):
-    """The entry page has no usable customizer; another verified entry may work."""
+DELL_CONFIG_READY_SCRIPT = """() => {
+  const options = document.querySelectorAll('CONTROLS');
+  return [...options].some(el => !el.disabled && el.getAttribute('aria-disabled') !== 'true');
+}""".replace("CONTROLS", ".detailed-option, .option-grid-wrapper [role=button], " + SEMANTIC)
 
 
 async def navigate_with_retry(page: Page, url: str) -> Response | None:
@@ -109,8 +137,12 @@ async def prepare_dell_configurator(page: Page) -> None:
         pass
 
     try:
-        build_your_own = page.get_by_text("Build your own", exact=True)
-        entry_visible = await build_your_own.count() > 0
+        entry_visible = False
+        for entry_label in RULES.vocabulary.entry_labels:
+            build_your_own = page.get_by_text(entry_label, exact=True)
+            if await build_your_own.count():
+                entry_visible = True
+                break
         if entry_visible:
             await build_your_own.last.scroll_into_view_if_needed()
             try:
@@ -126,9 +158,17 @@ async def prepare_dell_configurator(page: Page) -> None:
         await page.wait_for_function(DELL_OPTIONS_READY_SCRIPT, timeout=15000)
     except PlaywrightTimeoutError as error:
         if entry_visible:
-            message = "戴尔“Build your own”区域已出现, 但自定义配置器未加载"
+            message = f"戴尔“{entry_label}”区域已出现, 但自定义配置器未加载"
         else:
             message = "戴尔页面未找到可用的自定义配置器入口"
+        if hasattr(page, "content"):
+            try:
+                fields = selected_from_html(await page.content())
+                missing = [name for name in CORE_GROUPS if name not in fields]
+                if fields and missing:
+                    message += " (未识别选中项: " + ", ".join(missing) + ")"
+            except ValueError as cause:
+                raise DellConfiguratorUnavailable("戴尔配置分组或选中标记冲突") from cause
         raise DellConfiguratorUnavailable(message) from error
 
 
@@ -243,9 +283,9 @@ class BrowserFetcher:
                     if response.status >= 400:
                         response_host = URL(getattr(response, "url", str(url))).host or host
                         response_headers = getattr(response, "headers", {})
-                        server = re.sub(
-                            r"[^A-Za-z0-9._-]", "", response_headers.get("server", "")
-                        )[:48]
+                        server = re.sub(r"[^A-Za-z0-9._-]", "", response_headers.get("server", ""))[
+                            :48
+                        ]
                         source = f" (来源={response_host}"
                         if server:
                             source += f", server={server}"
@@ -257,13 +297,19 @@ class BrowserFetcher:
                     if (
                         host in {"www.dell.com", "dell.com"}
                         and url.path.startswith("/en-us/shop/")
-                        and "/spd/alienware" in url.path
+                        and (
+                            dell_catalog
+                            or dell_selection
+                            or "/spd/alienware" in url.path.casefold()
+                        )
                     ):
                         if dell_selection is not None or dell_catalog:
                             try:
                                 await prepare_dell_configurator(page)
                             except DellConfiguratorUnavailable as error:
                                 final = URL(page.url)
+                                if hasattr(page, "content") and final.host == url.host:
+                                    error.links = linked_entries(url, await page.content())
                                 requested_parts = (
                                     url.path.partition("/spd/")[2].strip("/").split("/")
                                 )
@@ -280,7 +326,8 @@ class BrowserFetcher:
                                 ):
                                     raise DellConfiguratorUnavailable(
                                         "戴尔原定制 SKU 入口已跳转到配置列表; "
-                                        "当前无法核验原配置报价"
+                                        "当前无法核验原配置报价",
+                                        links=error.links,
                                     ) from error
                                 raise
                         else:
@@ -288,6 +335,8 @@ class BrowserFetcher:
                                 await page.wait_for_function(DELL_READY_SCRIPT, timeout=15000)
                             except PlaywrightTimeoutError as error:
                                 raise AcquisitionError("戴尔商品配置或价格尚未完整加载") from error
+                    if dell_catalog or dell_selection:
+                        validate_model(url, URL(page.url))
                     configured_offer = None
                     if dell_selection is not None:
                         try:
@@ -339,7 +388,9 @@ class BrowserFetcher:
 
 class AcquisitionPipeline:
     def __init__(
-        self, http: HttpFetcher, browser: BrowserFetcher,
+        self,
+        http: HttpFetcher,
+        browser: BrowserFetcher,
         direct_browser: BrowserFetcher | None = None,
     ) -> None:
         self.http = http
@@ -354,15 +405,43 @@ class AcquisitionPipeline:
             and self.browser.upstream_socks is not None
         )
 
+    async def dell_catalog(self, url: URL) -> AcquiredPage:
+        # An HTML catalog may supply choices only. Always obtain the final
+        # configured price from a separate, validated browser selection.
+        if self.browser.upstream_socks is None:
+            try:
+                page = await self.http.fetch(url)
+                final = URL(page.final_url)
+                validate_model(url, final)
+                if (
+                    url.host == final.host
+                    and offer_id(url) == offer_id(final)
+                    and set(CORE_GROUPS) <= selected_from_html(page.html).keys()
+                ):
+                    return page
+            except AcquisitionError as error:
+                if error.status_code in {403, 429}:
+                    raise
+            except ValueError:
+                pass
+        return await self.browser.fetch(url, dell_catalog=True)
+
     async def acquire_direct(
-        self, url: URL, adapter: ProductAdapter, dell_selection: dict[str, str],
+        self,
+        url: URL,
+        adapter: ProductAdapter,
+        dell_selection: dict[str, str],
     ) -> tuple[AcquiredPage, ProductSnapshot]:
         if not (
-            self.allow_dell_direct_fallback and self.direct_browser is not None
-            and dell_selection and url.scheme == "https"
+            self.allow_dell_direct_fallback
+            and self.direct_browser is not None
+            and dell_selection
+            and url.scheme == "https"
             and url.host in {"www.dell.com", "dell.com"}
-            and url.port in {None, 443} and not url.userinfo
-            and not url.query and not url.fragment
+            and url.port in {None, 443}
+            and not url.userinfo
+            and not url.query
+            and not url.fragment
             and url.path.startswith("/en-us/shop/")
         ):
             raise AcquisitionError("戴尔直连备用未授权或目标不符合安全限制")
@@ -403,5 +482,6 @@ class AcquisitionPipeline:
                         status_code=403,
                     ) from browser_error
                 raise AcquisitionError(
-                    f"普通请求失败: {first_error}; 浏览器请求失败: {browser_error}"
+                    f"普通请求失败: {first_error}; 浏览器请求失败: {browser_error}",
+                    status_code=getattr(browser_error, "status_code", None),
                 ) from browser_error

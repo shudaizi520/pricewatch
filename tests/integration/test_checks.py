@@ -564,7 +564,9 @@ async def _customizer_entry_failure(stage):
             raise PlaywrightTimeoutError("private-token-and-url")
 
         def get_by_text(self, text, exact=False):
-            assert text == "Build your own" and exact
+            assert text in (
+                "Build your own", "Customize your PC", "Customize now", "Configure your own"
+            ) and exact
             return Entry()
 
     with pytest.raises(AcquisitionError) as failure:
@@ -1294,3 +1296,19 @@ async def test_completed_check_collects_transient_parser_cycles(check_service):
         if collection_was_enabled:
             gc.enable()
         gc.collect()
+
+
+@pytest.mark.anyio
+async def test_old_recipe_survives_cosmetic_drift_without_changing_saved_choices(dell_entry_check):
+    service, factory, product_id, _, _, trusted = dell_entry_check
+    class Pipeline:
+        async def acquire(self, url, adapter, dell_selection):
+            label = "NVIDIA® GeForce RTX™ 5090"
+            return None, replace(trusted, configuration=ProductConfiguration(
+                gpu=label, extras={"Graphics Card": label}))
+    service.pipeline = Pipeline()
+    outcome = await service.check_product(product_id, "scheduled")
+    assert outcome.status == "ok"
+    assert not outcome.events
+    with factory() as session:
+        assert session.get(Product, product_id).dell_selection == {"Graphics Card": "RTX 5090"}
