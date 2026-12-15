@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from pricewatch.adapters.base import ExtractionError
 from pricewatch.adapters.registry import AdapterRegistry
-from pricewatch.db.models import CheckRun, NotificationDelivery, Observation, Product, Setting
+from pricewatch.db.models import CheckRun, Observation, Product, Setting
 from pricewatch.domain.dell_specs import same_choice
 from pricewatch.domain.events import DomainEvent
 from pricewatch.domain.products import ProductConfiguration, ProductSnapshot
@@ -21,7 +21,7 @@ from pricewatch.fetching.browser import AcquisitionPipeline, DellConfiguratorUna
 from pricewatch.fetching.dell_entries import add_links, dell_check_entries, recover_entry
 from pricewatch.fetching.http import AcquisitionError
 from pricewatch.fetching.safety import UnsafeUrlError
-from pricewatch.services.notifications import NotificationService, format_message
+from pricewatch.services.notifications import Channel, NotificationService, queued_delivery
 
 CheckTrigger = Literal["initial", "manual", "scheduled"]
 
@@ -51,33 +51,27 @@ class CheckService:
         pipeline: AcquisitionPipeline | None = None,
         registry: AdapterRegistry | None = None,
         dell_lookup: Callable[[str], Awaitable[list[ProductSnapshot]]] | None = None,
-        notifier: NotificationService | None = None,
+        notifiers: dict[Channel, NotificationService] | None = None,
     ) -> None:
         self.factory = factory
         self.pipeline = pipeline
         self.registry = registry or AdapterRegistry()
         self.dell_lookup = dell_lookup
-        self.notifier = notifier
+        self.notifiers = notifiers
 
     def _notify(self, events: list[DomainEvent]) -> None:
-        if self.notifier is not None:
+        for notifier in (self.notifiers or {}).values():
             for event in events:
-                self.notifier.deliver(event)
+                notifier.deliver(event)
 
-    @staticmethod
-    def _queue_events(session: Session, product: Product, events: list[DomainEvent]) -> None:
-        if product.notifications_enabled:
-            for event in events:
-                session.add(
-                    NotificationDelivery(
-                        product_id=product.id,
-                        event_key=event.key(),
-                        event_type=event.kind,
-                        status="pending",
-                        attempts=0,
-                        message_text=format_message(event, product),
-                    )
-                )
+    def _queue_events(self, session: Session, product: Product, events: list[DomainEvent]) -> None:
+        if not product.notifications_enabled:
+            return
+        # Standalone checks without a dispatcher retain the original Feishu outbox.
+        channels: list[Channel] = ["feishu"] if self.notifiers is None else list(self.notifiers)
+        for event in events:
+            for channel in channels:
+                session.add(queued_delivery(event, product, channel))
 
     def accept_snapshot(
         self,

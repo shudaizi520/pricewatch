@@ -113,9 +113,7 @@ def test_manual_test_can_override_the_saved_feishu_destination(monkeypatch, envi
         "HTTPS://open.larksuite.com/open-apis/bot/v2/hook/0123456789abcdef0123456789abcdef",
     ],
 )
-def test_manual_test_preserves_the_explicit_lark_endpoint(
-    monkeypatch, environment, override
-):
+def test_manual_test_preserves_the_explicit_lark_endpoint(monkeypatch, environment, override):
     factory, _ = environment
     urls = []
 
@@ -435,3 +433,70 @@ def test_non_usd_price_is_not_labeled_as_dollars(environment):
         from pricewatch.services.notifications import format_message
 
         assert "EUR 2,900.00" in format_message(event, product)
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "http://api.day.app/abcdef123456",
+        "https://api.day.app.example.org/abcdef123456",
+        "https://user@api.day.app/abcdef123456",
+        "https://api.day.app/push",
+        "https://api.day.app/",
+        "bad key",
+    ],
+)
+def test_bark_rejects_unusable_destinations(invalid):
+    from pricewatch.services.notifications import normalize_bark_key
+
+    with pytest.raises(ValueError):
+        normalize_bark_key(invalid)
+
+
+@pytest.mark.parametrize(
+    ("status", "payload", "success"),
+    [
+        (200, {"code": 200}, True),
+        (200, {"code": 400}, False),
+        (200, [], False),
+        (302, {"code": 200}, False),
+        (500, {"code": 200}, False),
+    ],
+)
+def test_bark_official_payload(environment, monkeypatch, status, payload, success):
+    import httpx
+
+    factory, product_id = environment
+    calls = []
+    key = "example_Bark-Key1234"
+
+    def fake_post(url, *, json, timeout, follow_redirects):
+        calls.append((url, json, timeout, follow_redirects))
+        return httpx.Response(status, json=payload)
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    with factory.begin() as session:
+        product = session.get(Product, product_id)
+        product.target_price_minor = 295000
+        product.notify_mode = "target_or_change"
+        product.configuration = {"summary": "配置" * 4000}
+    service = NotificationService(factory, SecretStr(key), channel="bark")
+    assert service.deliver(price_event(product_id)).sent == success
+    [(url, data, timeout, redirects)] = calls
+    assert (url, timeout, redirects) == ("https://api.day.app/push", 10, False)
+    assert data["device_key"] == key
+    assert data["group"] == data["title"] == "PriceWatch"
+    assert "目标价已达到" in data["body"] and "$2,900.00" in data["body"]
+    assert len(data["body"].encode()) <= 2400
+    assert key not in data["body"] and "https://" not in data["body"]
+
+
+def test_bark_retry_does_not_send_muted_product(environment):
+    factory, product_id = environment
+    transport = FakeTransport((False, True))
+    service = NotificationService(factory, SecretStr("testkey123"), transport, channel="bark")
+    service.deliver(price_event(product_id))
+    with factory.begin() as session:
+        session.get(Product, product_id).notifications_enabled = False
+    assert service.retry_failed() == 0
+    assert transport.calls == 1
