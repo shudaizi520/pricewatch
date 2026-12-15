@@ -170,3 +170,146 @@ summary::-webkit-details-marker { display: none }
   .trend { flex-basis: 32% }
   .price { font-size: 1.5rem; line-height: 2rem }
 }
+
+/* Product records */
+.badge[data-tone=warn], .badge[data-tone=needs_attention] { color: var(--warn) }
+.badge[data-tone=neutral] { color: var(--muted) }
+.badge[data-tone=failed] { color: var(--bad) }
+.eyebrow .badge { margin-right: 8px }
+.product-overview { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start }
+.product-overview .section-heading { margin-bottom: 12px; flex-wrap: wrap }
+.product-overview .settings-form .button { color: var(--brand) }
+.quote-heading { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
+.price-change:is([data-kind=flat], [data-kind=unknown]) { color: var(--muted) }
+.compare-price { font-weight: 600; font-size: 1.25rem; line-height: 1.75rem }
+.detail-trend { border-top: 1px solid var(--line); padding-top: 24px }
+.chart-stage { position: relative; margin-top: 16px }
+.price-chart { width: 100%; height: 12rem; color: var(--brand); display: block }
+.chart-point { vector-effect: non-scaling-stroke }
+.chart-point.current { fill: currentColor; r: 6px; stroke: var(--panel); stroke-width: 2 }
+.chart-stage input[type=range] {
+  position: absolute; inset: 0 calc(3% - 8px); width: calc(94% + 16px); height: 100%;
+  margin: 0; padding: 0; border: 0; opacity: 0; cursor: ew-resize;
+}
+.chart-stage:focus-within { outline: 2px solid var(--brand); border-radius: 8px }
+.chart-readout { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px; margin-top: 24px }
+.chart-readout span { display: grid; align-content: start; gap: 4px; color: var(--muted) }
+.chart-readout strong { font-size: 1.125rem; line-height: 1.75rem; color: var(--text); font-weight: 600 }
+.chart-readout small { font-size: .75rem; line-height: 1rem }
+.chart-readout [data-chart-price] { color: var(--brand) }
+.quote-history strong { font-weight: 600 }
+@media (max-width: 60rem) {
+  .product-overview { grid-template-columns: minmax(0,1fr) }
+}
+@media (max-width: 40rem) {
+  .price-chart { height: 8rem }
+  .hero-price { font-size: 1.875rem; line-height: 2.25rem }
+  .chart-readout { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px }
+  .chart-readout span:first-child { grid-column: 1/-1; grid-template-columns: 1fr 1fr; align-items: center }
+  .chart-readout small { grid-column: 1; grid-row: 2 }
+  .chart-readout [data-chart-price] { grid-area: 1/2/3; font-size: 1.25rem }
+  .quote-history { font-size: .75rem; line-height: 1rem }
+  .quote-history td { vertical-align: middle }
+  .quote-history td:first-child { width: 28% }
+}
+
+/* Preferences */
+.container:has(.preferences) { max-width: 64rem }
+.preferences { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 32px }
+.settings-nav { display: grid; gap: 4px; align-content: start }
+.settings-nav a, .section-note, .clear-state {
+  display: flex; align-items: center; gap: 12px; color: var(--muted);
+}
+.settings-nav a { padding: 12px 16px; border-radius: 8px; font-weight: 500 }
+.settings-nav a:hover { color: var(--text); background: var(--panel) }
+.settings-nav a[aria-current] { color: var(--brand); background: var(--tint); font-weight: 600 }
+.preferences-content .panel { padding: 32px }
+.preferences-content .panel[hidden] + .panel { margin-top: 0 }
+.preferences-content .section-heading { margin-bottom: 16px; flex-wrap: wrap }
+.preferences-content .settings-form { gap: 24px }
+.preferences-content .bottom-actions { margin-top: 0 }
+.section-note { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 16px; align-items: start }
+.retention, .run-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-block: 24px }
+.retention { background: var(--soft); padding: 16px; border-radius: 12px }
+.retention dt, .run-stats dt { color: var(--muted); font-size: .875rem }
+.retention dd, .run-stats dd { margin-top: 8px; font-weight: 600 }
+#backups h3 { font-size: 1rem; line-height: 1.5rem; margin-top: 24px }
+.backup-list li { display: flex; align-items: center; gap: 16px }
+.backup-list li a { margin-left: auto; flex: none }
+.backup-list li span:nth-child(2), .backup-list small { color: var(--muted) }
+
+/* Archive and deletion */
+.archive-head { flex-wrap: wrap }
+.archive-head .search { width: min(100%, 18rem) }
+.counter {
+  display: inline-block; vertical-align: middle; padding: 4px 8px; background: var(--line);
+  color: var(--muted); font-size: .875rem; line-height: 1.25rem; border-radius: 6px; font-weight: 500;
+}
+.archive-info { flex: 1; min-width: 0 }
+.archive-price { display: grid; gap: 4px; font-size: .75rem; line-height: 1rem; color: var(--muted) }
+.archive-price strong { font-size: 1.25rem; line-height: 1.75rem; color: var(--text); font-weight: 600 }
+.archive-item .bottom-actions { gap: 16px }
+.archive-item .subtle:hover, .delete-page .feature-icon { background: color-mix(in srgb, var(--bad) 10%, var(--panel)); color: var(--bad) }
+.delete-page { max-width: 36rem }
+.delete-page .panel { padding: 32px }
+.delete-page h1 { font-size: 1.5rem; line-height: 2rem }
+.delete-subject { background: var(--soft); border-radius: 8px; padding: 16px; margin-block: 24px }
+.delete-page .bottom-actions { gap: 16px; flex-wrap: wrap }
+.delete-page form .bottom-actions { justify-content: end; margin-top: 8px }
+.delete-page .danger { color: var(--bad); border-color: currentColor }
+.delete-page .danger:hover { color: var(--panel); background: var(--bad) }
+
+/* Diagnostics */
+.status-summary { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 24px }
+.status-summary > .panel + .panel { margin: 0 }
+.status-summary time { display: inline-block }
+.status-summary .section-heading, .history .section-heading { flex-wrap: wrap }
+.run-stats dd { font-size: 1.875rem; line-height: 2.25rem; display: flex; align-items: baseline; gap: 4px }
+.run-stats dd:has(.badge) { min-height: 2.25rem; align-items: center }
+.run-stats small { font-weight: 400; font-size: .875rem; color: var(--muted) }
+.reason { display: grid; grid-template-columns: 9rem 1fr auto; align-items: center; gap: 16px; margin-top: 12px }
+.reason progress { width: 100%; height: 8px; accent-color: var(--warn); border: 0; border-radius: 8px; background: var(--line) }
+.reason progress::-webkit-progress-bar { background: var(--line); border-radius: 8px }
+.reason progress::-webkit-progress-value { background: var(--warn); border-radius: 8px }
+.clear-state { color: var(--good); min-height: 3rem }
+.rule-details { color: var(--muted); margin-top: 24px }
+.rule-details summary, .record-detail summary { display: flex; align-items: center; gap: 8px }
+.rule-details summary::after, .record-detail summary::after {
+  content: ""; height: 6px; width: 6px; border: solid currentColor; border-width: 0 1px 1px 0;
+  transform: rotate(45deg); margin-bottom: 4px;
+}
+:is(.rule-details, .record-detail)[open] summary::after { transform: rotate(225deg); margin: 4px 0 0 }
+.record-filter button { padding: 4px 12px }
+.record-detail { display: inline-block; margin-left: 12px; color: var(--muted); vertical-align: middle }
+.record-detail[open] { display: block; margin: 8px 0 0 }
+.status-table td { vertical-align: middle }
+.status-table th:first-child { width: 38% }
+.status-table tr[data-outcome] td:last-child { width: 30% }
+@media (max-width: 60rem) {
+  .preferences { grid-template-columns: 11rem minmax(0, 1fr); gap: 24px }
+  .archive-item .bottom-actions { flex-wrap: wrap; gap: 8px }
+  .archive-item { gap: 16px }
+}
+@media (max-width: 48rem) {
+  .preferences, .status-summary { grid-template-columns: minmax(0,1fr); gap: 16px }
+  .settings-nav { display: flex; gap: 4px; justify-content: space-between }
+  .settings-nav a { padding: 12px 8px; gap: 4px; flex: auto; justify-content: center }
+  .preferences-content .panel, .delete-page .panel { padding: 16px }
+  .archive-head .search, .archive-item .bottom-actions { width: 100% }
+  .archive-item .bottom-actions { border-top: 1px solid var(--line); padding-top: 12px }
+  .archive-item .bottom-actions .link { margin-right: auto }
+  .archive-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px }
+  .backup-list small { display: none }
+  .reason { grid-template-columns: 8rem 1fr auto; gap: 8px }
+}
+@media (max-width: 40rem) {
+  .status-table tr[data-outcome] td:last-child { width: 100% }
+  .record-detail { margin: 8px 0 0; grid-column: 2 }
+  .status-table .badge { justify-self: start }
+  .retention { font-size: .75rem; padding: 12px }
+  .retention dt { font-size: .75rem }
+}
+@media (max-width: 25rem) {
+  .settings-nav .icon { display: none }
+  .archive-item .bottom-actions { gap: 4px }
+}

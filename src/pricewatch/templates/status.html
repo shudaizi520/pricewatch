@@ -3,22 +3,34 @@
 {% block content %}
 {% set outcomes = {'ok':'正常','failed':'检查失败','needs_attention':'配置待确认'} %}
 <div class="page-head">
-  <div><h1>运行状态</h1><p class="muted">监控中 {{ active }} 件，等待或正在检查 {{ pending }} 件。时间均为北京时间。</p></div>
-  <a class="button" href="/status">刷新状态</a>
+  <div><h1>运行状态</h1><p class="muted">查看监控计划与检查结果。所有时间均为北京时间。</p></div>
+  <a class="button" href="/status">{{ icon('arrows-clockwise') }}刷新状态</a>
 </div>
 {% if request.query_params.get('refresh') and pending %}<meta http-equiv="refresh" content="5;url=/status?refresh=1"><div class="notice" role="status">正在刷新全部价格，剩余 {{ pending }} 项…</div>{% endif %}
-{% if last %}
-<section class="panel">
-  <h2>{{ icon('pulse') }}最近检查 · {{ outcomes.get(last.outcome, last.outcome) }}</h2>
-  <p class="muted">{{ last.created_at | beijing }} 北京时间 {% if last.error_category %} · {{ last.error_category }}{% endif %}</p>
-  {% if last.error_message %}<p class="error">{{ last.error_message }}</p>{% endif %}
-</section>
-{% endif %}
-<section class="panel">
-  <h2>近 30 天检查异常</h2>
-  <p>{% for reason, count in reasons %}{{ reason }} {{ count }} 次{% if not loop.last %} · {% endif %}{% else %}没有检查异常{% endfor %}</p>
-  <p class="muted">戴尔配置识别使用{{ rules }}。检查失败会保留上次可信报价，自动监控首次失败后约 30 分钟重试。商品或配置有变化时，请在详情中核对。</p>
-</section>
+<div class="status-summary">
+  <section class="panel">
+    <h2>{{ icon('pulse') }}检查概况</h2>
+    <dl class="run-stats">
+      <div><dt>监控中</dt><dd>{{ active }} <small>件</small></dd></div>
+      <div><dt>检查队列</dt><dd>{{ pending }} <small>件</small></dd></div>
+      <div><dt>最近检查</dt><dd>{% if last %}<span class="badge" data-tone="{{ last.outcome }}">{{ outcomes.get(last.outcome, last.outcome) }}</span>{% else %}—{% endif %}</dd></div>
+    </dl>
+    {% if last %}
+    <p class="muted">{{ names.get(last.product_id) or '商品 ' ~ last.product_id }} · <time>{{ last.created_at | beijing }}</time></p>
+    {% if last.error_message %}<p class="error">{{ last.error_message }}</p>{% endif %}
+    {% else %}<p class="muted">完成首次检查后，这里会显示结果。</p>{% endif %}
+  </section>
+  <section class="panel">
+    <div class="section-heading"><h2>{{ icon('chart-line') }}近 30 天检查异常</h2><span class="counter">{{ reasons|sum(attribute=1) }} 次</span></div>
+    {% for reason, count in reasons %}
+    <div class="reason"><span>{{ reason }}</span><progress value="{{ count }}" max="{{ reasons|sum(attribute=1) }}" aria-label="{{ reason }}"></progress><strong>{{ count }} 次</strong></div>
+    {% else %}<p class="clear-state">{{ icon('check-circle') }}{{ '没有检查异常' if last else '暂无检查数据' }}</p>{% endfor %}
+    <details class="rule-details">
+      <summary>戴尔识别 · {{ rules }}</summary>
+      <p class="muted">检查失败会保留上次可信报价，自动监控首次失败后约 30 分钟重试。商品或配置有变化时，请在详情中核对。</p>
+    </details>
+  </section>
+</div>
 {% if products %}
 <section class="panel history">
   <h2>{{ icon('clock') }}监控检查时间</h2>
@@ -33,16 +45,23 @@
 {% endif %}
 {% if recent %}
 <section class="panel history">
-  <h2>检查记录</h2>
+  <div class="section-heading">
+    <h2>{{ icon('list-bullets') }}最近检查记录</h2>
+    <div class="record-filter segmented" role="group" aria-label="筛选最近记录" hidden>
+      <button aria-pressed="true" value="all">全部</button><button aria-pressed="false" value="issues">仅异常</button>
+    </div>
+  </div>
   <div class="table-wrap status-table"><table>
     <thead><tr><th>商品</th><th>北京时间</th><th>来源</th><th>结果</th></tr></thead>
-    <tbody>{% for check in recent %}<tr>
+    <tbody>{% for check in recent %}<tr data-outcome="{{ check.outcome }}">
       <td>{% if check.product_id in names %}<a class="link" href="/products/{{ check.product_id }}">{{ names[check.product_id] or '商品 ' ~ check.product_id }}</a>{% else %}已移除{% endif %}</td>
       <td data-label="北京时间">{{ check.created_at | beijing }}</td>
       <td data-label="来源">{{ '自动' if check.trigger == 'scheduled' else '手动' if check.trigger == 'manual' else '首次' }}</td>
-      <td data-label="结果">{{ outcomes.get(check.outcome, check.outcome) }}{% if check.error_message %}<p class="muted">{{ check.error_message }}</p>{% endif %}</td>
+      <td data-label="结果"><span class="badge" data-tone="{{ check.outcome }}">{{ outcomes.get(check.outcome, check.outcome) }}</span>
+      {% if check.error_message %}<details class="record-detail"><summary>查看原因</summary><p class="muted">{{ check.error_message }}</p></details>{% endif %}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
+  <p id="records-empty" class="muted" hidden>最近 {{ recent|length }} 次检查没有异常。</p>
 </section>
-{% else %}<section class="empty">{{ icon('pulse') }}<h2>暂无检查记录</h2><a class="button" href="/">返回监控</a></section>{% endif %}
+{% else %}<section class="empty history">{{ icon('pulse') }}<h2>暂无检查记录</h2><a class="button" href="/">返回监控</a></section>{% endif %}
 {% endblock %}

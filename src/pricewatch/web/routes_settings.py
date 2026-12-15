@@ -137,7 +137,11 @@ async def backup_create(
     verify_csrf(request, submitted_csrf)
     require_admin(request)
     record = request.app.state.backups.create("manual")
-    return {"download_url": f"/backups/{record.id}/download", "checksum": record.checksum}
+    return {
+        "download_url": f"/backups/{record.id}/download",
+        "checksum": record.checksum,
+        "created_at": beijing_label(record.created_at),
+    }
 
 
 @router.get("/backups/{backup_id}/download")

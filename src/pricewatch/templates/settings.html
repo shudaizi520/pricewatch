@@ -1,52 +1,73 @@
 {% extends "base.html" %}
+{% from "_ui.html" import password_field %}
 {% block title %}通知与设置 · PriceWatch{% endblock %}
 {% block content %}
-<div class="page-head"><h1>通知与设置</h1></div>
-{% if request.query_params.get('test') == 'sent' %}<div class="notice" role="status">测试消息已发送</div>
-{% elif request.query_params.get('test') %}<div class="error" role="alert">发送失败，请检查 Webhook 和网络</div>{% endif %}
-{% if request.query_params.get('password') == 'changed' %}<div class="notice" role="status">密码已更新</div>{% endif %}
-{% if request.query_params.get('saved') %}<div class="notice" role="status">飞书设置已保存</div>{% endif %}
-<div class="settings-grid">
-  <section class="panel">
-    <h2>{{ icon('bell') }}飞书机器人</h2>
-    <p class="muted">{{ '已配置。留空可保留原有设置，已保存的密钥不会显示。' if configured else '尚未配置。连接机器人后，可在商品详情里选择通知方式。' }}</p>
-    <form action="/settings" method="post" class="settings-form">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <label>Webhook 地址<input type="password" name="feishu_webhook" placeholder="{{ '留空保留现有地址' if configured else '粘贴飞书机器人的 Webhook 地址' }}" autocomplete="off" {% if not configured %}required{% endif %}></label>
-      <label>签名密钥（可选）<input type="password" name="feishu_signing_secret" placeholder="{{ '已保存，留空保留' if signing_configured else '飞书机器人安全设置中的密钥' }}" autocomplete="off"></label>
-      <button class="button primary">保存飞书设置</button>
-    </form>
-    {% if configured %}
-    <form action="/settings/notifications/test" method="post" class="secondary-form" data-loading="正在发送…">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button">发送测试消息</button>
-    </form>
-    {% endif %}
-  </section>
-  <section class="panel">
-    <h2>{{ icon('database') }}数据与备份</h2>
-    <p class="muted">价格历史永久保留，诊断记录保留 30 天，已发送通知记录保留 90 天。</p>
-    <form action="/backups/create" method="post" class="secondary-form" id="backup-form">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button">立即创建备份</button>
-    </form>
-    <p id="backup-result" role="status"></p>
-    {% if backups %}
-    <ul class="backup-list">
-      {% for item in backups %}
-      <li><a class="link" href="/backups/{{ item.id }}/download">{{ icon('download') }}{{ item.created_at | beijing }} 北京时间 · {{ {'manual':'手动','daily':'每日','weekly':'每周'}.get(item.reason, item.reason) }}</a></li>
-      {% endfor %}
-    </ul>
-    {% else %}<p class="muted">暂无可下载的备份。</p>{% endif %}
-  </section>
+<div class="page-head"><div><h1>通知与设置</h1><p class="muted">管理飞书提醒、数据备份和管理员账号。</p></div></div>
+<div class="preferences">
+  <nav class="settings-nav" aria-label="设置选项">
+    <a href="#notifications">{{ icon('bell') }}飞书通知</a>
+    <a href="#backups">{{ icon('database') }}数据备份</a>
+    <a href="#account">{{ icon('key') }}账号密码</a>
+  </nav>
+  <div class="preferences-content">
+    <section class="panel" id="notifications">
+      <div class="section-heading"><h2>飞书机器人</h2><span class="badge" data-tone="{{ 'ok' if configured else 'neutral' }}">{{ '已配置' if configured else '未配置' }}</span></div>
+      {% if request.query_params.get('test') == 'sent' %}<div class="notice" role="status">测试消息已发送</div>
+      {% elif request.query_params.get('test') %}<div class="error" role="alert">发送失败，请检查 Webhook 和网络</div>{% endif %}
+      {% if request.query_params.get('saved') %}<div class="notice" role="status">飞书设置已保存</div>{% endif %}
+      <p class="muted">{{ '留空可保留原有设置。已保存的地址和密钥不会显示。' if configured else '在飞书群中添加自定义机器人，复制 Webhook 地址并粘贴到下方。' }}</p>
+      <form action="/settings" id="feishu-form" method="post" class="settings-form" data-loading="正在保存…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>Webhook 地址<input type="password" name="feishu_webhook" placeholder="{{ '留空保留现有地址' if configured else '粘贴飞书机器人的 Webhook 地址' }}" autocomplete="off" {% if not configured %}required{% endif %}></label>
+        <label>签名密钥（可选）<input type="password" name="feishu_signing_secret" placeholder="{{ '已保存，留空保留' if signing_configured else '仅在机器人开启签名校验时填写' }}" autocomplete="off"></label>
+        <div class="bottom-actions">
+          <button class="button primary">保存飞书设置</button>
+          {% if configured %}<button class="button" form="test-feishu">{{ icon('paper-plane-tilt') }}<span>发送测试消息</span></button>{% endif %}
+        </div>
+      </form>
+      {% if configured %}
+      <form action="/settings/notifications/test" method="post" id="test-feishu" data-loading="正在发送…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      </form>
+      {% endif %}
+      <div class="section-note">{{ icon('info') }}<p>每件商品的目标价和通知方式可在商品详情中单独设置。</p></div>
+    </section>
+    <section class="panel" id="backups">
+      <div class="section-heading">
+        <h2>数据与备份</h2>
+        <form action="/backups/create" method="post" id="backup-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button primary">{{ icon('plus') }}立即创建备份</button>
+        </form>
+      </div>
+      <dl class="retention">
+        <div><dt>价格历史</dt><dd>永久保留</dd></div>
+        <div><dt>诊断记录</dt><dd>30 天</dd></div>
+        <div><dt>通知记录</dt><dd>90 天</dd></div>
+      </dl>
+      <p id="backup-result" role="status"></p>
+      <h3>最近备份</h3>
+      <template id="backup-row">
+        <li><span><time></time> <small>北京时间</small></span><span>手动</span><a class="link">{{ icon('download') }}下载</a></li>
+      </template>
+      <ul class="backup-list">
+        {% for item in backups %}
+        <li><span>{{ item.created_at | beijing }} <small>北京时间</small></span><span>{{ {'manual':'手动','daily':'每日','weekly':'每周'}.get(item.reason, item.reason) }}</span>
+          <a class="link" href="/backups/{{ item.id }}/download" aria-label="下载 {{ item.created_at | beijing }} 的备份">{{ icon('download') }}下载</a></li>
+        {% endfor %}
+      </ul>
+      {% if not backups %}<p class="muted" id="no-backups">暂无备份，可在这里创建第一份。</p>{% endif %}
+    </section>
+    <section class="panel" id="account">
+      <div class="section-heading"><h2>更改管理员密码</h2></div>
+      {% if request.query_params.get('password') == 'changed' %}<div class="notice" role="status">密码已更新</div>{% endif %}
+      <p class="muted">当前账号　{{ admin.username }}</p>
+      <form action="/settings/password" method="post" class="settings-form" data-loading="正在更新…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {{ password_field('当前密码', 'current_password', 'current-password', '输入当前密码') }}
+        {{ password_field('新密码', 'new_password', 'new-password', '至少 12 个字符') }}
+        <button class="button primary">更新密码</button>
+      </form>
+    </section>
+  </div>
 </div>
-<section class="panel history">
-  <h2>{{ icon('key') }}更改管理员密码</h2>
-  <form action="/settings/password" method="post" class="settings-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="settings-grid">
-      <label>当前密码<input type="password" name="current_password" autocomplete="current-password" required></label>
-      <label>新密码<input type="password" name="new_password" autocomplete="new-password" minlength="12" maxlength="512" placeholder="至少 12 个字符" required></label>
-    </div>
-    <button class="button">更新密码</button>
-  </form>
-</section>
 {% endblock %}

@@ -19,3 +19,14 @@
 {% macro back(url='/', label='返回监控') -%}
 <a class="back" href="{{ url }}">{{ icon('arrow-left') }}{{ label }}</a>
 {%- endmacro %}
+
+{% macro password_field(label, name, autocomplete, hint='请输入密码') -%}
+<div class="field">
+  <label for="{{ name }}">{{ label }}</label>
+  <div class="input-wrap">
+    {{ icon('lock-key') }}
+    <input id="{{ name }}" type="password" name="{{ name }}" placeholder="{{ hint }}" autocomplete="{{ autocomplete }}" {% if autocomplete == 'new-password' %}minlength="12" maxlength="512"{% endif %} required>
+    <button type="button" class="reveal" aria-label="显示{{ label }}" aria-controls="{{ name }}" data-field="{{ label }}" hidden>{{ icon('eye') }}{{ icon('eye-slash') }}</button>
+  </div>
+</div>
+{%- endmacro %}

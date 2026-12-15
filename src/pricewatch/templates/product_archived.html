@@ -1,23 +1,32 @@
 {% extends "base.html" %}
 {% block title %}已归档 · PriceWatch{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>已归档商品</h1><p class="muted">历史价格仍可查看和导出。恢复商品后，自动检查保持关闭。</p></div></div>
+<div class="page-head archive-head">
+  <div><h1>已归档商品 <span class="counter">{{ products|length }}</span></h1><p class="muted">历史价格仍可查看和导出。恢复商品后，自动检查保持关闭。</p></div>
+  {% if products %}<label class="search" hidden>{{ icon('magnifying-glass') }}<input type="search" placeholder="搜索商品或编号" aria-label="搜索已归档商品"></label>{% endif %}
+</div>
 {% if products %}
 <section class="archive-list" aria-label="已归档商品">
-{% for product in products %}
+{% for product, latest in products %}
+  {% set path = '/products/' ~ product.id %}
   <article class="panel archive-item">
-    <div>
-      <h2><a href="/products/{{ product.id }}">{{ product.name or product.requested_url }}</a></h2>
-      <p class="muted">{{ product.configuration.summary if product.configuration and product.configuration.summary else product.source_site }}</p>
+    <div class="archive-info">
+      <p class="eyebrow">{{ 'Dell 美国' if product.source_site == 'dell-us' else product.source_site }}{% if product.sku %} · {{ product.sku }}{% endif %}</p>
+      <h2><a href="{{ path }}">{{ product.name or product.requested_url }}</a></h2>
+      {% if product.configuration and product.configuration.summary %}<p class="muted">{{ product.configuration.summary }}</p>{% endif %}
+    </div>
+    <div class="archive-price"><span>最后可信报价</span><strong>{{ money(latest.currency, latest.price_minor) if latest else '暂无记录' }}</strong>
+      {% if latest %}<span>{{ latest.observed_at | beijing }} 北京时间</span>{% endif %}
     </div>
     <div class="bottom-actions">
-      <a class="link" href="/products/{{ product.id }}">查看记录</a>
-      <form action="/products/{{ product.id }}/restore" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button">恢复为暂停</button></form>
-      <a class="button subtle" href="/products/{{ product.id }}/delete">永久删除</a>
+      <a class="link" href="{{ path }}">查看记录</a>
+      <form action="{{ path }}/restore" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button">{{ icon('arrow-counter-clockwise') }}恢复为暂停</button></form>
+      <a class="text-button subtle" href="{{ path }}/delete" title="永久删除" aria-label="永久删除 {{ product.name or product.sku }}">{{ icon('trash') }}</a>
     </div>
   </article>
 {% endfor %}
 </section>
+<section class="empty" id="archive-empty" hidden>{{ icon('magnifying-glass') }}<h2>没有匹配的归档商品</h2><button class="button">清空搜索</button></section>
 {% else %}
 <section class="empty">{{ icon('archive') }}<h2>暂无归档商品</h2><p>从监控列表移除的商品会保存在这里。</p><a class="button" href="/">返回监控</a></section>
 {% endif %}

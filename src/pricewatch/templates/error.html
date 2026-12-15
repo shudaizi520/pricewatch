@@ -1,15 +1,17 @@
 {% extends "base.html" %}
 {% block title %}{{ title }} · PriceWatch{% endblock %}
 {% block content %}
+<div class="feature-icon">{{ icon('warning-circle') }}</div>
 <h1>{{ title }}</h1>
 <p class="muted">{{ message }}</p>
+{% set path = request.url.path %}
 <div class="bottom-actions">
-  {% if request.url.path.startswith(('/settings', '/backups')) %}
-  <a class="button primary" href="/settings">返回设置</a>
-  {% elif request.url.path in ['/products/confirm', '/products/options', '/products/preview'] %}
-  <a class="button primary" href="/products/new">重新添加商品</a>
-  {% elif request.url.path == '/login' %}
-  <a class="button primary" href="/login">返回登录</a>
+  {% if path.startswith(('/settings', '/backups')) %}
+    <a class="button primary" href="/settings">返回设置</a>
+  {% elif path in ['/products/confirm', '/products/options', '/products/preview'] %}
+    <a class="button primary" href="/products/new">重新添加商品</a>
+  {% elif path == '/login' %}
+    <a class="button primary" href="/login">返回登录</a>
   {% endif %}
   <a class="button" href="/">返回首页</a>
 </div>

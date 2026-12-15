@@ -1,49 +1,88 @@
 {% extends "base.html" %}
 {% block title %}添加商品 · PriceWatch{% endblock %}
 {% block content %}
-<div class="narrow">
+<div class="narrow add-flow">
   {{ back() }}
-  <div class="page-head"><div><h1>添加商品</h1><p class="muted">先预览报价与配置。确认添加后，再选择每天的检查时间。</p></div></div>
+  <div class="page-head">
+    <div><h1>添加商品</h1><p class="muted">确认商品与报价后，再设置每天的检查时间。</p></div>
+  </div>
+  {% set step = 3 if preview else 2 if catalog else 1 %}
+  <ol class="steps" aria-label="添加进度">
+    {% for title in ['商品链接','选配（可选）','核对报价'] %}
+    <li {% if loop.index == step %}aria-current="step"{% elif loop.index < step %}class="done"{% endif %}>
+      <span>{{ icon('check') if loop.index < step else loop.index }}</span>{{ title }}
+    </li>
+    {% endfor %}
+  </ol>
+  {% if not preview and not catalog %}
   <section class="panel">
     <form action="/products/preview" method="post" data-loading="正在读取…">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <label>商品链接
-        <input id="product-url" type="url" name="url" value="{{ url or '' }}" placeholder="https://www.dell.com/en-us/..." autocomplete="url" required aria-describedby="url-hint">
-      </label>
-      <p class="hint" id="url-hint">美国戴尔商品可选配后询价。其他商店的识别结果取决于页面提供的价格信息。</p>
+      <div class="field">
+        <label for="product-url">商品链接</label>
+        <div class="input-wrap">
+          {{ icon('link-simple') }}
+          <input id="product-url" type="url" name="url" value="{{ url or '' }}" placeholder="粘贴商品详情页链接" autocomplete="url" required aria-describedby="url-hint">
+        </div>
+      </div>
+      <p class="hint" id="url-hint">直接预览页面默认报价，或先选择美国戴尔的硬件配置。</p>
+      {% if error %}<div class="error" role="alert"><strong>暂时无法读取商品</strong><p>{{ error }}</p></div>{% endif %}
       <div class="bottom-actions">
-        <button class="button primary">读取并预览</button>
-        <button class="button" formaction="/products/options">选择戴尔配置</button>
+        <button class="button primary"><span>读取并预览</span>{{ icon('arrow-right') }}</button>
+        <button class="button" formaction="/products/options" data-loading="正在读取配置…">{{ icon('sliders-horizontal') }}<span>选择戴尔配置</span></button>
       </div>
     </form>
-    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   </section>
+  {% else %}
+  <div class="source-link">{{ icon('link-simple') }}<span title="{{ url }}">{{ url }}</span><a class="link" href="/products/new">更换链接</a></div>
+  {% endif %}
   {% if catalog %}
   {% set labels = {'Processor':'处理器', 'Graphics Card':'显卡', 'Memory':'内存', 'Storage':'存储', 'Displays':'屏幕', 'Operating System':'系统', 'Keyboard':'键盘'} %}
   <section class="panel" aria-label="戴尔配置选择">
     <h2>{{ icon('sliders-horizontal') }}选择要监控的配置</h2>
+    <p class="muted">只需选择关心的选项，其余按商品页默认配置询价。</p>
+    {% if error %}<div class="error" role="alert"><strong>报价未确认</strong><p>{{ error }}</p></div>{% endif %}
     <form action="/products/preview" method="post" class="settings-form" data-loading="正在核对报价…">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="catalog_token" value="{{ catalog_token }}">
       <input type="hidden" name="url" value="{{ url }}">
       {% for group, choices in catalog.items() if group in labels %}
-        <label>{{ labels[group] }}<select name="option__{{ group }}"><option value="">保持页面默认</option>{% for choice in choices %}<option value="{{ choice }}">{{ choice }}</option>{% endfor %}</select></label>
+        <div class="option-row">
+          <label for="option-{{ loop.index }}">{{ labels[group] }}</label>
+          <div>
+            <select id="option-{{ loop.index }}" name="option__{{ group }}"><option value="">保持页面默认</option>{% for choice in choices %}<option value="{{ choice }}"{% if recipe and recipe.get(group) == choice %} selected{% endif %}>{{ choice }}</option>{% endfor %}</select>
+            <p class="hint" hidden></p>
+          </div>
+        </div>
       {% endfor %}
-      <button class="button primary">核对这套配置的价格</button>
+      <div class="bottom-actions">
+        <button class="button primary"><span>核对这套配置的价格</span>{{ icon('arrow-right') }}</button>
+        <button type="reset" class="text-button">恢复默认</button>
+      </div>
     </form>
   </section>
   {% endif %}
   {% if preview %}
   <section class="panel preview">
     <h2>{{ preview.name }}</h2>
-    <div class="preview-price">{{ money(preview.price.currency, preview.price.minor) }}</div>
     <p class="muted">商品编号 {{ preview.identity.sku or '未识别' }} · {{ stock(preview.availability) }}</p>
-    {% if recipe %}<p class="muted">已按所选配置读取页面最终报价</p>{% endif %}
+    <div class="preview-quote">
+      <div><span>{{ '选配报价' if recipe else '当前报价' }}</span><div class="preview-price">{{ money(preview.price.currency, preview.price.minor) }}</div></div>
+      {% if recipe %}<span>{{ icon('check-circle') }}已核对选配</span>{% endif %}
+    </div>
     {% if preview_rows %}{{ specs(preview_rows, 'detail-config') }}{% else %}<p class="muted">配置尚未识别</p>{% endif %}
-    <form action="/products/confirm" method="post" class="bottom-actions">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="preview_token" value="{{ preview_token }}">
-      <button class="button primary">确认并添加商品</button><a class="text-button" href="/products/new">重新选择</a>
-    </form>
+    <div class="bottom-actions">
+      <form action="/products/confirm" method="post" data-loading="正在添加…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="preview_token" value="{{ preview_token }}">
+        <button class="button primary">确认并添加商品</button>
+      </form>
+      {% if preview.identity.site == 'dell-us' %}
+      <form action="/products/options" method="post" data-loading="正在读取…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="url" value="{{ url }}">
+        <button class="text-button">重新选择配置</button>
+      </form>
+      {% endif %}
+    </div>
   </section>
   {% endif %}
 </div>
