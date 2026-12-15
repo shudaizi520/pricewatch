@@ -218,7 +218,8 @@ tbody tr:hover { background: var(--soft) }
   place-items: center; color: var(--muted); border-radius: 8px;
 }
 .reveal:hover { background: var(--tint); color: var(--brand) }
-.reveal:not(.shown) .icon:last-child, .reveal.shown .icon:first-child { display: none }
+.sr-only { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+.reveal:not(.shown) .icon:last-of-type, .reveal.shown .icon:first-child { display: none }
 input:not([type=hidden]):focus, select:focus {
   outline: 2px solid var(--tint); outline-offset: 0; border-color: var(--brand);
 }

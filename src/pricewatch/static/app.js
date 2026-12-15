@@ -388,7 +388,7 @@ document.querySelectorAll('.reveal').forEach(button => {
   function show(visible) {
     field.type = visible ? 'text' : 'password';
     button.classList.toggle('shown', visible);
-    button.setAttribute('aria-label', (visible ? '隐藏' : '显示') + button.dataset.field);
+    button.querySelector('.sr-only').textContent = (visible ? '隐藏' : '显示') + button.dataset.field;
   }
   button.hidden = false;
   button.addEventListener('click', () => show(field.type === 'password'));
