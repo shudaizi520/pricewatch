@@ -1627,3 +1627,55 @@ async def test_replacement_sku_is_visible_and_needs_current_confirmation(admin_c
         assert session.scalar(select(func.count()).select_from(Observation).where(
             Observation.trusted.is_(True)
         )) == 2
+
+
+@pytest.mark.anyio
+async def test_retry_keeps_validated_dell_choices_without_saving(admin_client, monkeypatch):
+    from pricewatch.fetching.safety import validate_public_url
+    from pricewatch.web import routes_products
+
+    monkeypatch.setattr(
+        routes_products, "validate_public_url",
+        lambda address: validate_public_url(address, lambda host: ["8.8.8.8"]),
+    )
+    app = admin_client._transport.app
+    address = "https://www.dell.com/en-us/shop/desktops/spd/example"
+    app.state.option_catalogs["sample"] = (
+        1, address, {"Memory": ["16 GB", "32 GB"]}, datetime.now(UTC) + timedelta(minutes=5)
+    )
+
+    class Pipeline:
+        async def acquire(self, url, adapter, dell_selection=None):
+            raise AcquisitionError("报价暂不可用")
+
+    app.state.check_service.pipeline = Pipeline()
+    page = await admin_client.get("/products/new")
+    result = await admin_client.post("/products/preview", data={
+        "url": address, "catalog_token": "sample", "option__Memory": "32 GB",
+        "csrf_token": csrf(page.text),
+    })
+    assert result.status_code == 422
+    html = BeautifulSoup(result.text, "lxml")
+    assert html.select_one("option[selected]")["value"] == "32 GB"
+    assert html.select_one("[name=catalog_token]")["value"] == "sample"
+    assert "报价暂不可用" in html.select_one("[role=alert]").get_text()
+    assert not html.select_one("[name=preview_token]")
+    assert not app.state.previews
+
+
+@pytest.mark.anyio
+async def test_archive_shows_last_trusted_quote_not_pending_price(admin_client):
+    app = admin_client._transport.app
+    with app.state.session_factory.begin() as session:
+        product = Product(
+            source_site="dell-us", requested_url="https://www.dell.com/x", status="archived"
+        )
+        session.add(product)
+        session.flush()
+        for trusted, price in [(True, 245099), (False, 345099)]:
+            session.add(Observation(
+                product_id=product.id, price_minor=price, currency="USD", trusted=trusted
+            ))
+    archive = await admin_client.get("/products/archived")
+    assert "$2450.99" in archive.text
+    assert "$3450.99" not in archive.text

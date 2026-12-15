@@ -1,0 +1,20 @@
+{% from '_ui.html' import icon, password_field %}
+{% if error %}<div role="alert" class="error">{{ icon('warning-circle') }}{{ error }}</div>{% endif %}
+<form method="post" action="{{ '/initialize' if setup else '/login' }}" data-loading="{{ '正在创建…' if setup else '正在登录…' }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="field">
+    <label for="username">账号</label>
+    <div class="input-wrap">
+      {{ icon('user') }}
+      <input id="username" name="username" value="{{ username|default('') }}" placeholder="{{ '设置管理员账号' if setup else '请输入管理员账号' }}" autocomplete="username" autocapitalize="none" spellcheck="false" required {% if setup %}minlength="3" maxlength="80" aria-describedby="account-hint"{% endif %}>
+    </div>
+    {% if setup %}<p class="field-hint" id="account-hint">3 至 80 个字符，可用英文字母、数字、点、下划线和连字符。</p>{% endif %}
+  </div>
+  {% if setup %}
+    {{ password_field('密码', 'password', 'new-password', '至少 12 个字符') }}
+    {{ password_field('确认密码', 'confirm_password', 'new-password', '再次输入密码') }}
+  {% else %}
+    {{ password_field('密码', 'password', 'current-password') }}
+  {% endif %}
+  <button type="submit" class="button primary"><span>{{ '创建并进入' if setup else '登录' }}</span>{{ icon('arrow-right') }}</button>
+</form>

@@ -100,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             engine.dispose()
 
     app = FastAPI(title="PriceWatch", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app.state.version = __version__
     app.state.settings = resolved
     app.state.engine = engine
     app.state.session_factory = session_factory

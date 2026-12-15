@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" fill="none">
+  <defs>
+    <linearGradient id="glass" x2=".3" y2="1">
+      <stop stop-color="#fff"/><stop offset=".72" stop-color="#eff8ff"/><stop offset="1" stop-color="#ceedff"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="1" y2=".1">
+      <stop stop-color="#8acafb"/><stop offset=".36" stop-color="#def1ff"/><stop offset="1" stop-color="#7cbeef"/>
+    </linearGradient>
+    <linearGradient id="blue" x2=".5" y2="1">
+      <stop stop-color="#63bffc"/><stop offset="1" stop-color="#1769bf"/>
+    </linearGradient>
+    <linearGradient id="area" x2="0" y2="1">
+      <stop stop-color="#57aff4" stop-opacity=".55"/><stop offset="1" stop-color="#57aff4" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="-50%" y="-50%" width="200%" height="220%">
+      <feDropShadow dy="20" dx="0" stdDeviation="18" flood-color="#15548d" flood-opacity=".25"/>
+    </filter>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="220%">
+      <feDropShadow dy="6" stdDeviation="5" flood-color="#165e9d" flood-opacity=".35"/>
+    </filter>
+    <rect id="plate" width="392" height="256" rx="32"/>
+    <path id="line" d="M34 175 86 145 128 160 181 104 227 134 266 114 309 132 358 78"/>
+    <path id="tag" fill-rule="evenodd" d="M8 58 58 8Q66 0 78 0H192Q212 0 212 20V112Q212 132 192 132H78Q66 132 58 124L8 74Q0 66 8 58ZM43 66a11 11 0 1 0 22 0 11 11 0 1 0-22 0Z"/>
+    <path id="spark" d="M0-18Q2-2 16 0Q2 2 0 18Q-2 2-16 0Q-2-2 0-18" fill="#68baf0"/>
+  </defs>
+  <g opacity=".5" stroke="#68baf0" stroke-width="1.5" stroke-dasharray="5 7">
+    <ellipse cx="322" cy="238" rx="300" ry="123" transform="rotate(-24 322 238)"/>
+    <ellipse cx="322" cy="238" rx="297" ry="119" transform="rotate(20 322 238)"/>
+  </g>
+  <g fill="#68baf0"><circle cx="44" cy="196" r="6"/><circle cx="596" cy="271" r="5"/><circle cx="352" cy="412" r="4"/></g>
+  <use href="#spark" x="195" y="65"/><use href="#spark" transform="translate(562 165) scale(.7)"/><use href="#spark" transform="translate(128 407) scale(.6)"/>
+  <g transform="matrix(.98 -.18 .24 .91 95 143)">
+    <g filter="url(#shadow)">
+      <use href="#plate" y="48" fill="#438ed6"/>
+      <use href="#plate" y="38" fill="url(#blue)" stroke="#8ed2ff" stroke-width="2"/>
+      <use href="#plate" y="28" fill="url(#edge)"/>
+      <use href="#plate" y="20" fill="#bfe6ff" stroke="#eaf8ff" stroke-width="2"/>
+      <use href="#plate" y="9" fill="url(#edge)"/>
+      <use href="#plate" fill="url(#glass)" stroke="#fff" stroke-width="3"/>
+    </g>
+    <rect x="30" y="30" width="34" height="34" rx="10" fill="url(#blue)"/>
+    <path d="m36 49 7 3 5-10 5 5 5-3" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M80 40H178M80 55H136" stroke="#c4dff5" stroke-width="8" stroke-linecap="round"/>
+    <path d="M34 90H358 M34 132H358 M34 174H358 M34 216H358" stroke="#cedfed" stroke-width="2" stroke-dasharray="5 6"/>
+    <path d="M34 175 86 145 128 160 181 104 227 134 266 114 309 132 358 78V222H34Z" fill="url(#area)"/>
+    <use href="#line" stroke="#2589de" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" filter="url(#soft)"/>
+    <g fill="#fff" stroke="#2589de" stroke-width="5">
+      <circle cx="86" cy="145" r="6"/><circle cx="181" cy="104" r="7"/><circle cx="309" cy="132" r="6"/>
+      <circle cx="358" cy="78" r="10"/>
+    </g>
+    <circle cx="358" cy="78" r="20" stroke="#57aff4" stroke-opacity=".35" stroke-width="6"/>
+  </g>
+  <g transform="translate(364 253) rotate(14) scale(1.03)" filter="url(#shadow)">
+    <use href="#tag" y="8" fill="#155796"/>
+    <use href="#tag" fill="url(#blue)" stroke="#90d4ff" stroke-width="2"/>
+    <path d="M54 66C21 86-23 71-21 40S18 23 26 39" stroke="#d7eefe" stroke-width="8" stroke-linecap="round" filter="url(#soft)"/>
+    <g stroke="white" stroke-width="10" stroke-linecap="round" filter="url(#soft)">
+      <path d="M115 96 164 35"/><circle cx="116" cy="45" r="11"/><circle cx="163" cy="86" r="11"/>
+    </g>
+  </g>
+  <g transform="translate(62 133) rotate(-13)" filter="url(#shadow)">
+    <rect width="104" height="104" rx="30" y="6" fill="url(#edge)"/>
+    <rect width="104" height="104" rx="30" fill="url(#glass)" stroke="white" stroke-width="2"/>
+    <g fill="url(#blue)" filter="url(#soft)">
+      <path d="M44 75a9 9 0 0 0 18 0M29 69q-7 0-4-6l6-10v-9a21 21 0 0 1 42 0v9l6 10q4 6-4 6Z"/>
+    </g>
+    <circle cx="83" cy="20" r="11" fill="#56a9e6" stroke="white" stroke-width="4"/>
+  </g>
+</svg>

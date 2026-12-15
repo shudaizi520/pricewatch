@@ -129,8 +129,9 @@ def _chart_points(observations: Sequence[Observation]) -> list[dict[str, object]
     span = high - low
     return [
         {
-            "x": round(18 + index * 564 / max(len(ordered) - 1, 1)),
-            "y": round(58 - (item.price_minor - low) * 40 / span) if span else 38,
+            "x": round(18 + index * 564 / (len(ordered) - 1)) if len(ordered) > 1 else 300,
+            "y": round(142 - (item.price_minor - low) * 120 / span) if span else 82,
+            "minor": item.price_minor,
             "date": beijing_label(item.observed_at),
             "price": _display_price(item.currency, item.price_minor),
         }
@@ -339,10 +340,11 @@ async def product_preview(
 ) -> Response:
     verify_csrf(request, submitted_csrf)
     admin = require_admin(request)
+    retry_catalog: dict[str, list[str]] | None = None
+    recipe: dict[str, str] | None = None
     try:
         target = validate_public_url(url)
         working = target
-        recipe: dict[str, str] | None = None
         if catalog_token:
             entry = request.app.state.option_catalogs.get(catalog_token)
             if (
@@ -362,6 +364,7 @@ async def product_preview(
                     if label not in choices:
                         raise ValueError(f"选项已不可用: {group} / {label}")
                     recipe[group] = label
+            retry_catalog = entry[2]
             if not recipe:
                 recipe = None
         pipeline = request.app.state.check_service.pipeline
@@ -388,7 +391,10 @@ async def product_preview(
         return templates.TemplateResponse(
             request=request,
             name="product_add.html",
-            context=_context(request, preview=None, catalog=None, error=str(error), url=url),
+            context=_context(
+                request, preview=None, catalog=retry_catalog, error=str(error), url=url,
+                catalog_token=catalog_token, recipe=recipe,
+            ),
             status_code=422,
         )
     request.app.state.previews = {
@@ -480,11 +486,20 @@ async def product_confirm(
 async def archived_products(request: Request) -> Response:
     require_admin(request)
     with request.app.state.session_factory() as session:
-        products = session.scalars(
-            select(Product).where(Product.status == "archived").order_by(Product.id.desc())
+        latest_id = (
+            select(Observation.id)
+            .where(Observation.product_id == Product.id, Observation.trusted.is_(True))
+            .order_by(Observation.observed_at.desc(), Observation.id.desc())
+            .limit(1)
+            .correlate(Product)
+            .scalar_subquery()
+        )
+        products = session.execute(
+            select(Product, Observation)
+            .outerjoin(Observation, Observation.id == latest_id)
+            .where(Product.status == "archived")
+            .order_by(Product.id.desc())
         ).all()
-        for product in products:
-            session.expunge(product)
     return templates.TemplateResponse(
         request=request,
         name="product_archived.html",
@@ -521,6 +536,9 @@ async def product_detail(request: Request, product_id: int) -> Response:
             configuration_rows=configuration_rows(product.configuration, include_extras=True),
             chart_points=_chart_points(history),
             price_change=_price_change(history),
+            history_changes=[
+                _price_change(history[index : index + 2]) for index in range(len(history))
+            ],
             checking=product_id in request.app.state.scheduler.pending,
             pending_rows=configuration_rows(pending.configuration, include_extras=True)
             if pending

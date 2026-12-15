@@ -42,6 +42,7 @@ async def test_save_feishu_encrypted_and_status_redacts_secret(client):
         assert "private-sign-key" not in signing.value_text
     created = await client.post("/backups/create", data={"csrf_token": token(page.text)})
     assert created.status_code == 200
+    assert created.json()["created_at"] in (await client.get("/settings")).text
     downloaded = await client.get(created.json()["download_url"])
     assert downloaded.status_code == 200
     assert webhook.encode() not in downloaded.content

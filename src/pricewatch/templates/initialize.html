@@ -1,15 +1,8 @@
 {% extends "base.html" %}
-{% block title %}初始化 PriceWatch{% endblock %}
+{% block title %}创建管理员 · PriceWatch{% endblock %}
 {% block content %}
 <h1>创建管理员</h1>
-<p class="muted">首次使用需要创建一个账号，以后用这个账号登录。</p>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
-<form method="post" action="/initialize">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label>账号<input name="username" value="{{ username }}" autocomplete="username" required minlength="3" maxlength="80" aria-describedby="account-hint">
-    <span id="account-hint" class="muted">3 到 80 个字符，可用英文字母、数字、点、下划线和连字符。</span></label>
-  <label>密码<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="512" placeholder="至少 12 个字符" required></label>
-  <label>确认密码<input name="confirm_password" type="password" autocomplete="new-password" required></label>
-  <button class="button primary">创建并进入</button>
-</form>
+<p class="muted">首次使用，请设置用于登录 PriceWatch 的账号和密码。</p>
+{% set setup = true %}
+{% include "_account.html" %}
 {% endblock %}

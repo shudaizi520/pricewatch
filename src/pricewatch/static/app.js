@@ -272,6 +272,15 @@ if (backupForm) {
       link.textContent = '备份完成 · 点击下载';
       link.className = 'link';
       result.replaceChildren(link);
+      document.getElementById('no-backups')?.remove();
+      const list = document.querySelector('.backup-list');
+      const row = document.querySelector('#backup-row').content.cloneNode(true);
+      row.querySelector('time').textContent = backup.created_at;
+      row.querySelector('a').href = backup.download_url;
+      row.querySelector('a').setAttribute('aria-label', '下载 ' + backup.created_at + ' 的备份');
+      list.prepend(row);
+      if (list.childElementCount > 10) list.lastElementChild.remove();
+      list.scrollTop = 0;
     } catch (_) {
       result.textContent = '备份失败，请稍后再试';
     } finally {
@@ -316,16 +325,21 @@ document.querySelectorAll('form[data-loading]').forEach(form => {
       return;
     }
     form.setAttribute('aria-busy', 'true');
-    const button = event.submitter || form.querySelector('button');
+    const submitter = event.submitter || [...form.elements].find(el => el.type === 'submit');
+    if (!submitter) return;
+    const button = submitter.querySelector('span') || submitter;
+    form.loadingLabel = button;
     button.dataset.original = button.textContent;
-    button.textContent = form.dataset.loading;
+    button.textContent = submitter.dataset.loading || form.dataset.loading;
   });
 });
 window.addEventListener('pageshow', () => {
   document.querySelectorAll('form[data-loading][aria-busy]').forEach(form => {
     form.removeAttribute('aria-busy');
-    const button = form.querySelector('[data-original]');
+    const button = form.loadingLabel;
+    if (!button) return;
     button.textContent = button.dataset.original;
+    delete button.dataset.original;
   });
 });
 
@@ -349,4 +363,126 @@ if (checking) {
     }
   }
   setTimeout(waitForCheck, 2000);
+}
+
+// Guest appearance is local to this browser. Logged-in pages use the account setting.
+const guestTheme = document.querySelector('.guest-theme');
+if (guestTheme) {
+  const choices = [...guestTheme.querySelectorAll('button')];
+  function setAppearance(theme) {
+    document.documentElement.dataset.theme = theme;
+    for (const button of choices) button.setAttribute('aria-pressed', String(button.value === theme));
+  }
+  let saved;
+  try { saved = localStorage.getItem('pricewatch-guest-theme'); } catch { /* optional */ }
+  setAppearance(choices.some(button => button.value === saved) ? saved : 'system');
+  guestTheme.hidden = false;
+  for (const button of choices) button.addEventListener('click', () => {
+    setAppearance(button.value);
+    try { localStorage.setItem('pricewatch-guest-theme', button.value); } catch { /* optional */ }
+  });
+}
+
+document.querySelectorAll('.reveal').forEach(button => {
+  const field = document.getElementById(button.getAttribute('aria-controls'));
+  function show(visible) {
+    field.type = visible ? 'text' : 'password';
+    button.classList.toggle('shown', visible);
+    button.querySelector('.sr-only').textContent = (visible ? '隐藏' : '显示') + button.dataset.field;
+  }
+  button.hidden = false;
+  button.addEventListener('click', () => show(field.type === 'password'));
+  field.form.addEventListener('submit', () => show(false));
+  window.addEventListener('pagehide', () => show(false));
+});
+
+const confirmation = document.querySelector('[name=confirm_password]');
+if (confirmation) {
+  const first = confirmation.form.elements.namedItem('password');
+  const validate = () => confirmation.setCustomValidity(
+    confirmation.value && first.value !== confirmation.value ? '两次密码不一致，请重新输入。' : ''
+  );
+  [first, confirmation].forEach(input => input.addEventListener('input', validate));
+}
+
+document.querySelectorAll('.option-row select').forEach(select => {
+  const hint = select.nextElementSibling;
+  const showChoice = () => {
+    hint.textContent = select.value;
+    hint.hidden = !select.value || select.value.length < 30;
+  };
+  select.addEventListener('change', showChoice);
+  select.form.addEventListener('reset', () => requestAnimationFrame(() => {
+    select.selectedIndex = 0;
+    showChoice();
+  }));
+  showChoice();
+});
+
+// The range also exposes the selected observation to keyboard and touch users.
+const scrubber = document.querySelector('.chart-stage input');
+if (scrubber) {
+  const chart = scrubber.closest('.detail-trend');
+  const points = chart.querySelectorAll('.chart-point');
+  let selected;
+  function inspectQuote() {
+    selected?.classList.remove('current');
+    selected = points[scrubber.valueAsNumber];
+    selected.classList.add('current');
+    const {date, price} = selected.dataset;
+    chart.querySelector('[data-chart-date]').textContent = date;
+    chart.querySelector('[data-chart-price]').textContent = price;
+    scrubber.setAttribute('aria-valuetext', date + ' ' + price);
+  }
+  scrubber.hidden = false;
+  scrubber.addEventListener('input', inspectQuote);
+  inspectQuote();
+}
+
+const settingsNav = document.querySelector('.settings-nav');
+if (settingsNav) {
+  const links = [...settingsNav.querySelectorAll('a')];
+  function showSection() {
+    const fallback = new URLSearchParams(location.search).has('password') ? '#account' : '#notifications';
+    const current = links.find(link => link.hash === location.hash) || links.find(link => link.hash === fallback);
+    for (const link of links) {
+      document.getElementById(link.hash.slice(1)).hidden = link !== current;
+      if (link === current) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  showSection();
+  window.addEventListener('hashchange', showSection);
+}
+const archivedSearch = document.querySelector('.archive-head input');
+if (archivedSearch) {
+  archivedSearch.parentElement.hidden = false;
+  const empty = document.querySelector('#archive-empty');
+  const items = [...document.querySelectorAll('.archive-item')];
+  function matchArchive() {
+    const words = archivedSearch.value.toLowerCase().trim().split(/\s+/);
+    for (const item of items) {
+      const text = item.querySelector('.archive-info').textContent.toLowerCase();
+      item.hidden = !words.every(word => text.includes(word));
+    }
+    empty.hidden = items.some(item => !item.hidden);
+  }
+  archivedSearch.addEventListener('input', matchArchive);
+  empty.querySelector('button').addEventListener('click', () => {
+    archivedSearch.value = '';
+    matchArchive();
+    archivedSearch.focus();
+  });
+  matchArchive();
+}
+const recordFilter = document.querySelector('.record-filter');
+if (recordFilter) {
+  const buttons = recordFilter.querySelectorAll('button');
+  const records = [...document.querySelectorAll('tr[data-outcome]')];
+  recordFilter.hidden = false;
+  for (const button of buttons) button.addEventListener('click', () => {
+    for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
+    for (const row of records) row.hidden = button.value === 'issues' && row.dataset.outcome === 'ok';
+    document.querySelector('#records-empty').hidden = records.some(row => !row.hidden);
+  });
 }

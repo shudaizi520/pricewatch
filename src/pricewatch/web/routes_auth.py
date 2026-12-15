@@ -120,7 +120,11 @@ async def login(
             return templates.TemplateResponse(
                 request=request,
                 name="login.html",
-                context={"csrf_token": csrf_token(request), "error": "账号或密码错误"},
+                context={
+                    "csrf_token": csrf_token(request),
+                    "error": "账号或密码错误",
+                    "username": username,
+                },
                 status_code=401,
             )
         admin_id = admin.id

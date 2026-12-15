@@ -150,3 +150,18 @@ async def test_logs_never_contain_credentials(caplog, client):
     )
 
     assert secret not in caplog.text
+
+
+@pytest.mark.anyio
+async def test_login_redisplays_only_username_and_keeps_password_hidden(client):
+    await create_admin(client)
+    client.cookies.clear()
+    page = await client.get("/login")
+    response = await client.post("/login", data={
+        "username": "visitor", "password": "wrong-auth-input", "csrf_token": csrf_token(page.text)
+    })
+    assert response.status_code == 401
+    assert 'value="visitor"' in response.text
+    assert 'type="password" name="password"' in response.text
+    assert 'aria-controls="password"' in response.text
+    assert "wrong-auth-input" not in response.text
