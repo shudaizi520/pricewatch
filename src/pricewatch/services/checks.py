@@ -13,11 +13,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from pricewatch.adapters.base import ExtractionError
 from pricewatch.adapters.registry import AdapterRegistry
 from pricewatch.db.models import CheckRun, NotificationDelivery, Observation, Product, Setting
+from pricewatch.domain.dell_specs import same_choice
 from pricewatch.domain.events import DomainEvent
 from pricewatch.domain.products import ProductConfiguration, ProductSnapshot
 from pricewatch.domain.recovery import failure_retry_at
 from pricewatch.fetching.browser import AcquisitionPipeline, DellConfiguratorUnavailable
-from pricewatch.fetching.dell_entries import dell_check_entries
+from pricewatch.fetching.dell_entries import add_links, dell_check_entries, recover_entry
 from pricewatch.fetching.http import AcquisitionError
 from pricewatch.fetching.safety import UnsafeUrlError
 from pricewatch.services.notifications import NotificationService, format_message
@@ -309,7 +310,10 @@ class CheckService:
                         if entry_setting.value_text != str(successful_entry):
                             entry_setting.value_text = str(successful_entry)
             if product.status == "needs_attention":
-                if pending is None or pending.configuration_fingerprint != fingerprint:
+                if (
+                    pending is None or pending.configuration_fingerprint != fingerprint
+                    or (pending.configuration or {}).get("sku") != snapshot.identity.sku
+                ):
                     session.add(
                         Observation(
                             product_id=product_id,
@@ -437,6 +441,7 @@ class CheckService:
                         successful_entry = entry_url
                         break
                     except AcquisitionError as error:
+                        add_links(entries,index,error)
                         all_proxy_denied = all_proxy_denied and error.status_code == 403
                         if (
                             index == len(entries) - 1 and site == "dell-us"
@@ -466,10 +471,16 @@ class CheckService:
                         separator = ": " if isinstance(error, DellConfiguratorUnavailable) else " "
                         entry_failures.append(f"{current_entry_label}{separator}{reason}")
                 if any(
-                    snapshot.configuration.extras.get(group) != label
+                    not same_choice(group, label, snapshot.configuration.extras.get(group))
                     for group, label in dell_selection.items()
                 ):
                     raise ExtractionError("戴尔返回的配置与此卡片选择不符")
+            elif site == "dell-us":
+                pipeline = self.pipeline
+                async def fetch_default(entry: URL) -> ProductSnapshot:
+                    return (await pipeline.acquire(entry, adapter))[1]
+
+                successful_entry, snapshot = await recover_entry(url, fetch_default)
             else:
                 _, snapshot = await self.pipeline.acquire(url, adapter)
         except Exception as error:

@@ -1,3 +1,3 @@
 """PriceWatch package metadata."""
 
-__version__ = "1.0.20"
+__version__ = "2.0.0"

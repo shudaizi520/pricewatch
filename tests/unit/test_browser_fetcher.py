@@ -658,7 +658,9 @@ async def test_missing_dell_customizer_reports_the_failed_page_stage():
             raise PlaywrightTimeoutError("customizer never loaded")
 
         def get_by_text(self, text, exact=False):
-            assert text == "Build your own"
+            assert text in (
+                "Build your own", "Customize your PC", "Customize now", "Configure your own"
+            )
             assert exact is True
             return MissingEntry()
 
@@ -698,7 +700,9 @@ async def test_redirected_sku_without_customizer_reports_missing_original_quote(
             raise PlaywrightTimeoutError("private-query")
 
         def get_by_text(self, text, exact=False):
-            assert text == "Build your own" and exact
+            assert text in (
+                "Build your own", "Customize your PC", "Customize now", "Configure your own"
+            ) and exact
             return MissingEntry()
 
         async def content(self):

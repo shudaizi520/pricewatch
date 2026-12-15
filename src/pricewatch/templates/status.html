@@ -14,6 +14,11 @@
   {% if last.error_message %}<p class="error">{{ last.error_message }}</p>{% endif %}
 </section>
 {% endif %}
+<section class="panel">
+  <h2>近 30 天检查异常</h2>
+  <p>{% for reason, count in reasons %}{{ reason }} {{ count }} 次{% if not loop.last %} · {% endif %}{% else %}没有检查异常{% endfor %}</p>
+  <p class="muted">戴尔配置识别使用{{ rules }}。检查失败会保留上次可信报价，自动监控首次失败后约 30 分钟重试。商品或配置有变化时，请在详情中核对。</p>
+</section>
 {% if products %}
 <section class="panel history">
   <h2>{{ icon('clock') }}监控检查时间</h2>

@@ -10,7 +10,10 @@ from bs4.element import Tag
 from httpx import URL
 
 from pricewatch.adapters.base import AmbiguousExtraction, ExtractionError
+from pricewatch.domain.dell_specs import RULES, clean
 from pricewatch.domain.products import Money, ProductConfiguration, ProductIdentity, ProductSnapshot
+from pricewatch.fetching.dell_entries import validate_model
+from pricewatch.fetching.dell_options import selected_from_html
 from pricewatch.fetching.types import AcquiredPage
 
 PRICE_PRIORITY = (
@@ -38,14 +41,14 @@ def _visible(soup: BeautifulSoup, identifier: str) -> str | None:
 def _selected_option(soup: BeautifulSoup, expression: str) -> str | None:
     for card in soup.select(".option-grid-item"):
         indicator = card.select_one(".price.scoprice")
-        title = card.select_one('[data-test-id="option-title"]')
+        title = card.select_one(RULES.titles)
         if (
             isinstance(indicator, Tag)
             and indicator.get_text(" ", strip=True).casefold() == "selected"
             and isinstance(title, Tag)
         ):
             name = title.get_text(" ", strip=True)
-            if re.search(expression, name, re.I):
+            if re.search(expression, clean(name), re.I):
                 return name
     return None
 
@@ -57,6 +60,7 @@ class DellUsAdapter:
     def extract(self, page: AcquiredPage) -> ProductSnapshot:
         if not self.supports(URL(page.final_url)):
             raise ExtractionError("Not a Dell US product page")
+        validate_model(URL(page.requested_url), URL(page.final_url))
         soup = BeautifulSoup(page.html, "lxml")
         structured: dict[str, object] = {}
         for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
@@ -65,24 +69,32 @@ class DellUsAdapter:
             except (ValueError, TypeError):
                 continue
             products = content if isinstance(content, list) else [content]
-            for candidate in products:
+            graph = [
+                child
+                for item in products
+                if isinstance(item, dict) and isinstance(item.get("@graph"), list)
+                for child in item["@graph"]
+            ]
+            for candidate in [*products, *graph]:
                 if isinstance(candidate, dict) and candidate.get("@type") == "Product":
+                    if structured and structured != candidate:
+                        raise AmbiguousExtraction("Multiple Dell products on one page")
                     structured = candidate
-                    break
 
         offers = structured.get("offers")
+        if isinstance(offers, list):
+            if len(offers) > 1 and not page.configured_offer:
+                raise AmbiguousExtraction("Multiple Dell purchase offers")
+            offers = offers[0] if len(offers) == 1 else None
         offer = offers if isinstance(offers, dict) else {}
         candidates: dict[str, Money] = {}
+        try:
+            selected = selected_from_html(page.html)
+        except ValueError as error:
+            raise ExtractionError("Configured Dell offer is not verifiable") from error
         if page.configured_offer is not None:
-            from pricewatch.fetching.dell_options import selected_from_html
-
-            try:
-                if selected_from_html(page.html) != page.configured_offer.selected:
-                    raise ExtractionError(
-                        "Configured Dell options no longer match browser evidence"
-                    )
-            except ValueError as error:
-                raise ExtractionError("Configured Dell offer is not verifiable") from error
+            if selected != page.configured_offer.selected:
+                raise ExtractionError("Configured Dell options no longer match browser evidence")
             source = "browser.configured_purchase_price"
             price = Money("USD", page.configured_offer.price_minor)
         else:
@@ -122,7 +134,7 @@ class DellUsAdapter:
         sku = sku.lower()
         sku_source = "jsonld.sku" if structured.get("sku") else "url"
         if page.configured_offer is not None:
-            live_products = soup.select('#hero-section[data-product-id]')
+            live_products = soup.select("#hero-section[data-product-id]")
             final = urlparse(page.final_url)
             if live_products:
                 if len(live_products) != 1:
@@ -130,31 +142,33 @@ class DellUsAdapter:
                 # Family JSON-LD can retain the default offer after the customizer opens.
                 sku = _text(live_products[0].get("data-product-id")).lower()
                 sku_source = "browser.configured_product_id"
-            if (
-                "/spd/" not in final.path
-                or final.path.rstrip("/").split("/")[-1].lower() != sku
-            ):
+            if "/spd/" not in final.path or final.path.rstrip("/").split("/")[-1].lower() != sku:
                 raise ExtractionError("Configured Dell product identity is not verifiable")
             canonical = final._replace(fragment="").geturl()
         if not re.fullmatch(r"[a-z0-9_-]{3,160}", sku):
             raise ExtractionError("Dell product SKU is missing or invalid")
         description = _text(structured.get("description"))
         configuration = ProductConfiguration(
-            cpu=_selected_option(soup, r"Core\s*(?:Ultra|i[3579])|Ryzen")
+            cpu=selected.get("Processor")
+            or _selected_option(soup, r"Core\s*(?:Ultra|i[3579])|Ryzen")
             or _visible(soup, "processor")
             or _find_description(description, r"(?:Intel )?Core Ultra\s*\d+\s*[A-Z0-9]+"),
-            gpu=_selected_option(soup, r"RTX\W*\d{4}|Radeon")
+            gpu=selected.get("Graphics Card")
+            or _selected_option(soup, r"RTX\W*\d{4}|Radeon")
             or _visible(soup, "graphics")
             or _find_description(
                 description, r"(?:NVIDIA )?(?:GeForce )?RTX\s*\d{4}(?:\s*\d+\s*GB)?"
             ),
-            memory=_selected_option(soup, r"\d+\s*GB.*\bDDR")
+            memory=selected.get("Memory")
+            or _selected_option(soup, r"\d+\s*GB.*\bDDR")
             or _visible(soup, "memory")
             or _find_description(description, r"\d+\s*GB\s*DDR\d+"),
-            storage=_selected_option(soup, r"\d+\s*TB.*(?:SSD|M\.2)")
+            storage=selected.get("Storage")
+            or _selected_option(soup, r"\d+\s*(?:TB|GB).*(?:SSD|M\.2)")
             or _visible(soup, "storage")
             or _find_description(description, r"\d+\s*TB\s*SSD"),
-            display=_selected_option(soup, r'\d{2}\s*(?:"|″|inch)')
+            display=selected.get("Displays")
+            or _selected_option(soup, r'\d{2}\s*(?:"|″|inch)')
             or _visible(soup, "display")
             or _find_description(description, r"\d+\s*(?:inch|\")\s*[A-Z0-9+]+\s*display"),
             os=page.configured_offer.selected.get("Operating System")
