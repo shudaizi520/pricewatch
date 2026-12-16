@@ -1,4 +1,5 @@
 {% from "_ui.html" import icon, specs, stock, money, back %}
+{% set mark_url = "/static/mark.svg?v=" ~ request.app.state.mark_version %}
 <!doctype html>
 <html lang="zh-CN" data-theme="{{ admin.theme if admin else 'system' }}">
 <head>
@@ -7,7 +8,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex,nofollow">
   <title>{% block title %}PriceWatch{% endblock %}</title>
-  <link rel="icon" type="image/svg+xml" href="/static/mark.svg">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="{{ mark_url }}">
   <link rel="preload" href="/static/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css?v={{ request.app.state.app_css_version }}">
   {% if admin %}<link rel="stylesheet" href="/static/cards.css?v={{ request.app.state.cards_css_version }}">{% endif %}
@@ -18,7 +19,7 @@
   <a href="#main" class="skip">跳到主要内容</a>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/"><img class="brand-icon" src="/static/mark.svg" alt="">PriceWatch</a>
+      <a class="brand" href="/"><img class="brand-icon" src="{{ mark_url }}" alt="" width="32" height="32">PriceWatch</a>
       <nav aria-label="主导航" class="nav">
         {% set current_page = request.url.path %}
         {% if current_page.startswith('/products/') and current_page != '/products/archived' %}
@@ -44,7 +45,7 @@
     {% if not admin %}
     <div class="auth-column">
       <div class="auth-top">
-        <a href="/" class="brand"><img class="brand-icon" src="/static/mark.svg" alt="">PriceWatch</a>
+        <a href="/" class="brand"><img class="brand-icon" src="{{ mark_url }}" alt="" width="32" height="32">PriceWatch</a>
         <div class="guest-theme segmented" aria-label="本机外观" role="group" hidden>
           {% for theme, glyph, name in [('light','sun','浅色'),('dark','moon','深色'),('system','monitor','跟随系统')] %}
           <button type="button" value="{{ theme }}" title="{{ name }}" aria-label="{{ name }}">{{ icon(glyph) }}</button>

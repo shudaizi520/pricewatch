@@ -82,7 +82,7 @@ form[aria-busy=true] button { cursor: progress; opacity: .65 }
 .topbar { background: var(--panel); border-bottom: 1px solid var(--line) }
 .topbar-inner, .container { width: min(100% - 80px, 80rem); margin-inline: auto }
 .topbar-inner { min-height: 4.5rem; gap: 48px }
-.brand { font-size: 1.25rem; line-height: 1.75rem; font-weight: 700; letter-spacing: -.04em }
+.brand { font-size: 1.3125rem; line-height: 1.75rem; font-weight: 715; letter-spacing: -.045em }
 .brand-icon { width: 2rem; height: 2rem }
 .nav { display: flex; align-self: stretch; gap: 24px }
 .nav a { position: relative; color: var(--muted); font-weight: 500 }
