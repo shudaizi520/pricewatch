@@ -94,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.previews = {}
     app.state.option_catalogs = {}
     static_dir = Path(__file__).parent / "static"
+    app.state.mark_version = sha256((static_dir / "mark.svg").read_bytes()).hexdigest()[:12]
     app.state.app_css_version = sha256((static_dir / "app.css").read_bytes()).hexdigest()[:12]
     app.state.cards_css_version = sha256((static_dir / "cards.css").read_bytes()).hexdigest()[:12]
     app.state.app_js_version = sha256((static_dir / "app.js").read_bytes()).hexdigest()[:12]

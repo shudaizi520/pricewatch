@@ -1435,19 +1435,27 @@ async def test_archive_restore_and_permanent_delete_are_explicit(admin_client):
         assert session.get(Setting, f"product_check_time:{product_id}") is None
 
 
+async def assert_brand_icon(client, url):
+    page = await client.get(url)
+    assert page.status_code == 200
+    html = BeautifulSoup(page.text, "html.parser")
+    href = html.select_one('link[rel="icon"]')["href"]
+    assert html.select_one(".brand-icon")["src"] == href
+    icon = await client.get(href)
+    assert icon.status_code == 200
+    assert icon.headers["content-type"].startswith("image/svg+xml")
+    assert href == f"/static/mark.svg?v={sha256(icon.content).hexdigest()[:12]}"
+
+
 @pytest.mark.anyio
 async def test_all_entry_pages_link_the_browser_icon(admin_client):
-    for url in ("/", "/products/new", "/login"):
-        page = await admin_client.get(url)
-        assert 'rel="icon"' in page.text
-        assert "/static/mark.svg" in page.text
+    for url in ("/", "/products/new", "/login", "/settings"):
+        await assert_brand_icon(admin_client, url)
 
 
 @pytest.mark.anyio
 async def test_initialization_page_links_browser_icon(client):
-    page = await client.get("/initialize")
-    assert 'rel="icon"' in page.text
-    assert "/static/mark.svg" in page.text
+    await assert_brand_icon(client, "/initialize")
 
 
 @pytest.mark.anyio

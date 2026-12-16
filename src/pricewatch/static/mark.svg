@@ -1,5 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="PriceWatch">
-  <rect width="64" height="64" rx="17" fill="#58a9e5"/>
-  <path d="M12 36l12 5 10-17 8 9 10-5" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="52" cy="28" r="3.3" fill="#fff"/>
+  <defs>
+    <linearGradient id="tag" x1=".25" y1="1" x2=".65" y2="0">
+      <stop stop-color="#1761f0"/>
+      <stop offset="1" stop-color="#36caff"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".55" y1=".5" x2=".4" y2="1">
+      <stop stop-color="#1338b6"/>
+      <stop offset="1" stop-color="#268aff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#fold)" d="M13 20 4 58Q3 63 8 62L23 56Q26 55 27 51L29 37 16 25Z"/>
+  <path fill="url(#tag)" fill-rule="evenodd" d="
+    M11 29 13 20Q13.5 17 16 15L29 4Q31.5 2 35 2H44
+    C56 2 64 12 61 25S47 45 35 45H24Q21 45 19 42L12 33Q10.5 31 11 29Z
+    M19 23Q39 -1 54 23Q35 47 19 23Z"/>
+  <circle cx="37" cy="23" r="7.4" fill="url(#tag)"/>
 </svg>
