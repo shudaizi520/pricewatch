@@ -1,16 +1,19 @@
 """Administrator settings, notification channels and downloadable backups."""
 
+import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from pricewatch.db.models import Administrator, BackupRecord, NotificationDelivery, Setting
 from pricewatch.services.auth import hash_password, verify_password
 from pricewatch.services.crypto import SecretBox
+from pricewatch.services.network import NETWORK_KEY, DellNetwork, Endpoint, ProxyPlan, probe
 from pricewatch.services.notifications import (
     DESTINATIONS,
     Channel,
@@ -44,6 +47,7 @@ async def settings_page(request: Request) -> Response:
             "admin": admin,
             "csrf_token": csrf_token(request),
             "configured": configured,
+            "network": request.app.state.network,
             "bark_configured": bark_configured,
             "channels": set(request.app.state.check_service.notifiers),
             "signing_configured": signing_configured,
@@ -51,6 +55,59 @@ async def settings_page(request: Request) -> Response:
             "message": None,
         },
     )
+
+
+async def _proxy_form(request: Request) -> ProxyPlan:
+    require_admin(request)
+    form = await request.form()
+    verify_csrf(request, str(form.get("csrf_token", "")))
+
+    def endpoint(role: str) -> Endpoint:
+        raw = str(form.get(role + "_port", "")).strip()
+        if not raw.isascii() or not raw.isdecimal() or len(raw) > 5:
+            raise HTTPException(422, "端口应为 1 到 65535 的整数")
+        try:
+            return Endpoint(host=str(form.get(role + "_host", "")), port=int(raw))
+        except ValidationError as exc:
+            label = "主用" if role == "primary" else "备用"
+            raise HTTPException(422, f"请检查{label}代理的 IP 地址和端口") from exc
+
+    try:
+        return ProxyPlan(
+            primary=endpoint("primary"),
+            backup=endpoint("backup"),
+            automatic=form.get("automatic") == "on",
+        )
+    except ValidationError as exc:
+        raise HTTPException(422, "主用和备用代理不能使用相同的地址和端口") from exc
+
+
+@router.post("/settings/network")
+async def save_network(request: Request) -> Response:
+    plan = await _proxy_form(request)
+    state = request.app.state
+    updated = DellNetwork(state.settings, plan)
+    with state.session_factory.begin() as session:
+        session.merge(Setting(key=NETWORK_KEY, value_json=plan.model_dump()))
+    state.network = updated
+    state.check_service.pipeline = updated.pipeline
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"saved": True})
+    return RedirectResponse("/settings?network=saved#network", status_code=303)
+
+
+@router.post("/settings/network/test")
+async def test_network(request: Request) -> Response:
+    plan = await _proxy_form(request)
+    state = request.app.state
+    if getattr(state, "testing_network", False):
+        raise HTTPException(429, "正在测试代理 请稍后再试")
+    state.testing_network = True
+    try:
+        primary, backup = await asyncio.gather(probe(plan.primary), probe(plan.backup))
+        return JSONResponse({"primary": primary.response(), "backup": backup.response()})
+    finally:
+        state.testing_network = False
 
 
 @router.post("/settings")

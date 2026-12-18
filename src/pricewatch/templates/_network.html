@@ -1,0 +1,42 @@
+<section class="panel" id="network">
+  <div class="section-heading">
+    <h2>网络代理</h2>
+    <button class="button" type="button" id="test-network">{{ icon('pulse') }}<span>测试连接</span></button>
+  </div>
+  {% if request.query_params.get('network') == 'saved' %}
+    <div class="notice" role="status" id="network-saved">代理已保存，下次访问戴尔时生效。</div>
+  {% endif %}
+  <div class="route-summary">
+    <div><span>当前首选</span><strong>{{ network.plan.primary.display if network.enabled else '直连' }}</strong></div>
+    <div><span>最近访问</span>
+      {% if network.last %}
+      <strong>{{ network.last.route }}</strong>
+      <small>{{ '已切换至备用 · ' if network.last.failed_over else '' }}{{ network.last.result }} · {{ network.last.when | beijing }} 北京时间</small>
+      {% else %}<strong>等待访问戴尔</strong>{% endif %}
+    </div>
+  </div>
+  <form id="network-form" class="settings-form" action="/settings/network" method="post">
+    <input name="csrf_token" type="hidden" value="{{ csrf_token }}">
+    <div class="route-head">
+      <h3>SOCKS5 代理</h3>
+      <button class="link" type="button" id="swap-network">{{ icon('arrows-clockwise') }}互换主备</button>
+    </div>
+    {% for key, title, node in [('primary','主用',network.plan.primary), ('backup','备用',network.plan.backup)] %}
+    <div class="route-fields">
+      <div class="route-label"><strong>{{ title }}代理</strong><span class="badge" data-tone="neutral" data-route="{{ key }}">{{ node.label }}</span></div>
+      <label>IP 地址<input name="{{ key }}_host" value="{{ node.host }}" aria-label="{{ title }}代理 IP 地址" spellcheck="false" autocomplete="off" maxlength="45" required></label>
+      <label>端口<input name="{{ key }}_port" value="{{ node.port }}" aria-label="{{ title }}代理端口" type="number" min="1" max="65535" step="1" required></label>
+      <output data-test-result="{{ key }}" aria-live="polite"></output>
+    </div>
+    {% endfor %}
+    <label class="route-auto"><input type="checkbox" name="automatic" {% if network.plan.automatic %}checked{% endif %}>主用网络故障时自动切换到备用代理</label>
+    <p class="route-help muted">开启后，每次先用主用代理，失败时再试一次备用代理。测试连接不会保存修改。</p>
+    <div id="network-error" class="error" role="alert" hidden></div>
+    <div class="bottom-actions">
+      <button class="button primary" type="submit">保存并生效</button>
+      <button class="button" type="reset">撤销修改</button>
+      <span id="network-edited" class="muted" role="status" hidden>尚未保存</span>
+    </div>
+  </form>
+  <div class="section-note">{{ icon('info') }}<p>仅用于戴尔美国站的选配和取价。{{ '已保留原有的 HTTP 403 直连备用设置。' if request.app.state.settings.dell_direct_fallback else '已关闭直连备用。' }}不会改变其他商店和通知的网络设置。</p></div>
+</section>

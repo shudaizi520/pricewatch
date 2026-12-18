@@ -103,7 +103,7 @@ class SafeSocksProxy:
             raise UnsafeUrlError("Invalid proxy destination")
         return public_addresses(target, self.resolver)[0]
 
-    async def _open_target(
+    async def open_target(
         self, address: str, port: int
     ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         if self.upstream_socks is None:
@@ -174,7 +174,7 @@ class SafeSocksProxy:
                 return
             try:
                 upstream_reader, upstream_writer = await asyncio.wait_for(
-                    self._open_target(address, port), timeout=10
+                    self.open_target(address, port), timeout=10
                 )
             except (OSError, TimeoutError, asyncio.IncompleteReadError):
                 _write(writer, SOCKS_UNREACHABLE)
