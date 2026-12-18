@@ -172,6 +172,10 @@ async def prepare_dell_configurator(page: Page) -> None:
         raise DellConfiguratorUnavailable(message) from error
 
 
+class NetworkFailure(AcquisitionError):
+    """Browser transport failure eligible for a different SOCKS5 route."""
+
+
 class BrowserFetcher:
     def __init__(
         self,
@@ -279,7 +283,7 @@ class BrowserFetcher:
                         await page.route("**/*", lambda route: self.handle_route(route, host))
                     response = await navigate_product_page(page, str(url))
                     if response is None:
-                        raise AcquisitionError("浏览器未收到商品页面响应")
+                        raise NetworkFailure("浏览器未收到商品页面响应")
                     if response.status >= 400:
                         response_host = URL(getattr(response, "url", str(url))).host or host
                         response_headers = getattr(response, "headers", {})
@@ -374,12 +378,18 @@ class BrowserFetcher:
         except AcquisitionError:
             raise
         except PlaywrightTimeoutError as error:
-            raise AcquisitionError("浏览器操作超时") from error
+            raise NetworkFailure("浏览器操作超时") from error
         except PlaywrightError as error:
             # Retain only a standardized network code, never Playwright's full
             # request trace (which can contain query strings and cookies).
             code = re.search(r"net::ERR_[A-Z0-9_]+", str(error))
             message = f"浏览器网络错误: {code[0]}" if code else "浏览器操作失败"
+            if code and code[0].startswith((
+                "net::ERR_PROXY_", "net::ERR_SOCKS_", "net::ERR_TUNNEL_",
+                "net::ERR_CONNECTION_", "net::ERR_NETWORK_", "net::ERR_ADDRESS_UNREACHABLE",
+                "net::ERR_INTERNET_DISCONNECTED", "net::ERR_TIMED_OUT", "net::ERR_EMPTY_RESPONSE",
+            )):
+                raise NetworkFailure(message) from error
             raise AcquisitionError(message) from error
         except Exception as error:
             message = f"Browser acquisition failed ({type(error).__name__})"

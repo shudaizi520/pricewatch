@@ -317,3 +317,39 @@ summary::-webkit-details-marker { display: none }
 @media (max-width: 25rem) {
   .archive-item .bottom-actions { gap: 4px }
 }
+
+/* Dell network settings */
+.route-summary { background: var(--soft); padding: 16px; border-radius: 12px; display: grid; gap: 12px }
+.route-summary div { display: grid; grid-template-columns: 5rem minmax(0,1fr); align-items: baseline }
+.route-summary span, .route-summary small, .route-fields label, .route-help { color: var(--muted); font-size: .875rem }
+.route-summary strong { overflow-wrap: anywhere; font-weight: 600 }
+.route-summary small { grid-column: 2 }
+.route-head, .route-label, .route-auto { display: flex; align-items: center; gap: 8px }
+.route-head { justify-content: space-between }
+.route-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.25fr) 7rem; gap: 8px 16px; align-items: end }
+.route-label { grid-column: 1 / -1; min-height: 24px }
+.route-fields input { color: var(--text); font-size: 1rem; font-variant-numeric: tabular-nums }
+.route-fields output { grid-column: 1 / -1; font-size: .875rem; color: var(--muted) }
+.route-fields output:empty { display: none }
+.route-fields output[data-tone=ok] { color: var(--good) }
+.route-fields output[data-tone=warn] { color: var(--warn) }
+.route-auto input[type=checkbox] { accent-color: var(--brand); width: 18px; height: 18px; min-height: 0; margin: 0; flex: none }
+.route-help { margin-top: -16px }
+#network-error { margin-bottom: 0 }
+@media (max-width: 64rem) {
+  .route-fields { grid-template-columns: minmax(0,1fr) 6rem; gap: 8px }
+  .route-label, .route-name, .route-fields output { grid-column: 1 / -1 }
+  .route-label { min-height: 0 }
+}
+@media (max-width: 40rem) {
+  .settings-nav .icon { display: none }
+  .route-summary div { display: block }
+  .route-summary strong, .route-summary small { display: block; margin-top: 4px }
+  .route-fields { grid-template-columns: minmax(0,1fr) 5rem }
+  .route-fields input { padding-inline: 8px }
+  .route-auto { align-items: start }
+  .route-auto input[type=checkbox] { margin-top: 3px }
+}
+@media (max-width: 23rem) {
+  .settings-nav { display: grid; grid-template-columns: repeat(3,1fr) }
+}

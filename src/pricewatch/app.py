@@ -22,11 +22,10 @@ from pricewatch import __version__
 from pricewatch.config import Settings
 from pricewatch.db.base import Base
 from pricewatch.db.session import create_engine_and_session
-from pricewatch.fetching.browser import AcquisitionPipeline, BrowserFetcher
-from pricewatch.fetching.http import HttpFetcher
 from pricewatch.runtime import display_available
 from pricewatch.services.backups import BackupService
 from pricewatch.services.checks import CheckService
+from pricewatch.services.network import DellNetwork
 from pricewatch.services.notifications import load_notifiers
 from pricewatch.services.retention import RetentionService
 from pricewatch.services.scheduler import SchedulerService
@@ -42,19 +41,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     resolved = settings or Settings()  # type: ignore[call-arg]
     engine, session_factory = create_engine_and_session(resolved)
     Base.metadata.create_all(engine)
-    upstream_socks = (
-        (str(resolved.dell_socks_proxy_host), resolved.dell_socks_proxy_port)
-        if resolved.dell_socks_proxy_host is not None
-        and resolved.dell_socks_proxy_port is not None
-        else None
-    )
+    network = DellNetwork.load(resolved, session_factory)
     checker = CheckService(
-        session_factory,
-        AcquisitionPipeline(
-            HttpFetcher(), BrowserFetcher(upstream_socks=upstream_socks),
-            direct_browser=(BrowserFetcher() if resolved.dell_direct_fallback and upstream_socks
-                            else None),
-        ),
+        session_factory, network.pipeline,
         notifiers=load_notifiers(session_factory, resolved.app_secret_key),
     )
     scheduler = SchedulerService(session_factory, checker)
@@ -88,6 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = resolved
     app.state.engine = engine
     app.state.session_factory = session_factory
+    app.state.network = network
     app.state.check_service = checker
     app.state.scheduler = scheduler
     app.state.backups = backups

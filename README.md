@@ -6,7 +6,7 @@
 
 ## 从 GitHub 镜像空白安装
 
-`compose.ghcr.yml` 是独立的拉镜像安装文件：不需要下载源码、Dockerfile 或 `.env`。镜像固定为 `ghcr.io/shudaizi520/pricewatch:2.0.3`；需要联网的 x86-64 Docker/Compose 主机。可从 [GitHub Releases](https://github.com/shudaizi520/pricewatch/releases) 下载对应版本的安装 YAML。
+`compose.ghcr.yml` 是独立的拉镜像安装文件：不需要下载源码、Dockerfile 或 `.env`。镜像固定为 `ghcr.io/shudaizi520/pricewatch:2.0.4`；需要联网的 x86-64 Docker/Compose 主机。可从 [GitHub Releases](https://github.com/shudaizi520/pricewatch/releases) 下载对应版本的安装 YAML。
 
 1. 把 [compose.ghcr.yml](compose.ghcr.yml) 保存到一个新目录，在该目录运行 `docker compose -f compose.ghcr.yml pull`，再运行 `docker compose -f compose.ghcr.yml up -d`。
 2. 默认在安装设备本机打开 `http://127.0.0.1:8080`；空白安装打开首页会自动进入创建管理员页面，首次填写账号、密码、确认密码，以后只填账号和密码。不需要额外的“注册密钥”。
@@ -25,6 +25,12 @@
 4. 若反向代理不在 TrueNAS 本机，先把 `.env` 中的 `PRICEWATCH_BIND` 改为仅反代能访问的 TrueNAS 局域网地址，再配置反代。对公网务必使用 HTTPS，将 `.env` 的 `PRICEWATCH_EXTERNAL_URL` 设为完整 HTTPS 地址，再执行 `docker compose up -d`。在反代传递 `Host`、`X-Forwarded-Proto`，并限制管理页面的公开访问范围。若代理与容器同网络但不在主机回环上，需要按实际网络拓扑调整端口绑定。
 
 如果美国戴尔对 NAS 的直连请求返回 403，可选填 `PRICEWATCH_DELL_SOCKS_PROXY_HOST`（NAS 容器可访问的代理 IP）和 `PRICEWATCH_DELL_SOCKS_PROXY_PORT`。两项必须一起设置；只用于美国戴尔的浏览器取价，不影响其他商店，也不会改变每张卡片的检查时间。应用仍先校验目标域名解析得到的公网 IP，再通过 SOCKS5 代理连接；默认不会改走直连或写入猜测价格。若代理无需认证且监听局域网，务必在软路由防火墙中只允许 NAS 访问该端口，切勿向公网开放。
+
+在「通知与设置 → 网络代理」中，可自定义主用和备用 SOCKS5 的名称、IP 地址与端口。首次沿用部署配置中的代理。可选择仅使用主用代理，或者清空两组配置使用直连。点击「互换主备」可以调换两组地址，点击「保存并生效」后网页设置优先，重启后仍然有效。进行中的检查沿用开始时的设置。
+
+「测试连接」分别通过两条线路访问戴尔美国站，显示响应和耗时，不会保存修改或产生报价。HTTP 301 表示已收到网站的跳转响应，具体商品仍需手动刷新核价。「最近访问」显示当前设置生效后最近一次实际访问戴尔商品页使用的线路，重启或重新保存后会重置。
+
+开启自动切换后，主用代理连接失败时通过备用代理重新加载一次商品页面。下次访问重新优先使用主用代理。两条线路都失败时沿用原有检查重试计划。页面返回 403、429 或配置核验失败时不会因此切换到另一台代理。此设置仅作用于美国戴尔，不改变飞书、Bark、其他商店或 NAS 的默认网关。
 
 可选的 `PRICEWATCH_DELL_DIRECT_FALLBACK` 默认是 `false`。明确允许戴尔看到部署主机的直连公网地址后，才设为 `true` 并重新创建应用容器；设回 `false` 即可关闭。启用后仍先走原代理，只有已绑定配置的美国戴尔商品所有有限入口均返回 HTTP 403，才额外尝试一次直连取价。直连保留原 SKU、配置、公网 IP 安全校验、币种和真实报价校验，检查记录标为 `browser-direct`；不采用缓存价格冒充成功。429、超时、5xx、配置不符或安全检查失败均不触发直连，也不修改 DNS、路由器或代理参数。
 
@@ -96,7 +102,9 @@ desktop_categories = ["gaming-desktops"]
 
 ## GitHub 发布
 
-项目以 MIT 许可证公开：[GitHub 仓库](https://github.com/shudaizi520/pricewatch)。GHCR `linux/amd64` 镜像按签名的稳定标签发布，并在镜像成功发布后创建 GitHub Release，附上独立安装 YAML。空白安装请固定 `2.0.3`，不要依赖 `latest` 回滚。发布流程使用受保护的 `production` environment 和仓库变量 `RELEASE_SIGNING_PUBLIC_KEY` 验证签名标签。每次发布后删除一次性私钥，下次发布须生成新密钥并更新公钥。不要将 `.env` 或真实 Webhook 推上去。
+项目以 MIT 许可证公开：[GitHub 仓库](https://github.com/shudaizi520/pricewatch)。GHCR `linux/amd64` 镜像按签名的稳定标签发布，并在镜像成功发布后创建 GitHub Release，附上独立安装 YAML。空白安装请固定 `2.0.4`，不要依赖 `latest` 回滚。发布流程使用受保护的 `production` environment 和仓库变量 `RELEASE_SIGNING_PUBLIC_KEY` 验证签名标签。每次发布后删除一次性私钥，下次发布须生成新密钥并更新公钥。不要将 `.env` 或真实 Webhook 推上去。
+
+2.0.4 新增网络代理设置。可自定义 SOCKS5 主备代理名称、IP 地址和端口，支持连接测试、自动故障切换与即时保存。首次沿用部署配置，清空代理可使用直连。
 
 2.0.3 更新了 PriceWatch 标志。导航栏、登录页、初始化页面和浏览器标签共用同一份矢量图标，图标内容变化时会自动更新缓存地址。
 

@@ -486,3 +486,73 @@ if (recordFilter) {
     document.querySelector('#records-empty').hidden = records.some(row => !row.hidden);
   });
 }
+
+const networkForm = document.querySelector('#network-form');
+if (networkForm) {
+  const roles = ['primary', 'backup'];
+  const test = document.querySelector('#test-network');
+  const error = document.querySelector('#network-error');
+  const field = (role, key) => networkForm.elements.namedItem(role + '_' + key);
+  const result = role => networkForm.querySelector('[data-test-result="' + role + '"]');
+  function changed(edited = true) {
+    error.hidden = true;
+    document.querySelector('#network-saved')?.remove();
+    document.querySelector('#network-edited').hidden = !edited;
+    for (const role of roles) {
+      const host = field(role, 'host').value.trim();
+      networkForm.querySelector('[data-route="' + role + '"]').textContent = host ? '已填写' : '未设置';
+      networkForm.querySelector('[data-route="' + role + '"]').dataset.tone = 'neutral';
+      result(role).textContent = '';
+    }
+  }
+  networkForm.addEventListener('input', () => changed());
+  networkForm.addEventListener('reset', () => setTimeout(() => changed(false), 0));
+  document.querySelector('#swap-network').addEventListener('click', () => {
+    for (const key of ['name', 'host', 'port']) {
+      const a = field('primary', key), b = field('backup', key);
+      [a.value, b.value] = [b.value, a.value];
+    }
+    changed();
+  });
+  async function submitNetwork(checkOnly) {
+    if (!networkForm.reportValidity() || test.disabled) return;
+    const body = new FormData(networkForm);
+    const controls = [test, ...networkForm.querySelectorAll('button, input')];
+    controls.forEach(control => { control.disabled = true; });
+    error.hidden = true;
+    const label = test.querySelector('span');
+    if (checkOnly) label.textContent = '测试中…';
+    try {
+      const response = await fetch(networkForm.action + (checkOnly ? '/test' : ''), {
+        method: 'POST', body, headers: {Accept: 'application/json'}
+      });
+      if (response.redirected) {
+        location.assign(response.url);
+        return;
+      }
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '请检查代理设置');
+      if (!checkOnly && data.saved) {
+        const target = new URL('/settings?network=saved#network', location.origin);
+        if (location.href === target.href) location.reload();
+        else location.assign(target.href);
+        return;
+      }
+      for (const role of roles) {
+        const row = data[role];
+        result(role).textContent = row ? row.message + ' · ' + row.elapsed_ms + ' ms' : '未设置代理';
+        result(role).dataset.tone = row ? (row.ok ? 'ok' : 'warn') : 'neutral';
+        networkForm.querySelector('[data-route="' + role + '"]').dataset.tone = result(role).dataset.tone;
+      }
+    } catch (err) {
+      error.textContent = err instanceof TypeError || err instanceof SyntaxError
+        ? '请求失败，请刷新后重试。' : err.message;
+      error.hidden = false;
+    } finally {
+      controls.forEach(control => { control.disabled = false; });
+      label.textContent = '测试连接';
+    }
+  }
+  test.addEventListener('click', () => submitNetwork(true));
+  networkForm.addEventListener('submit', event => { event.preventDefault(); submitNetwork(false); });
+}

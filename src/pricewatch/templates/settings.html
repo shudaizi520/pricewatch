@@ -14,11 +14,12 @@
   {% endif %}
 {% endmacro %}
 {% block content %}
-<div class="page-head"><div><h1>通知与设置</h1><p class="muted">管理通知渠道、数据备份和管理员账号。</p></div></div>
+<div class="page-head"><div><h1>通知与设置</h1><p class="muted">管理通知、网络代理、数据备份和管理员账号。</p></div></div>
 <div class="preferences">
   <nav class="settings-nav" aria-label="设置选项">
     <a href="#notifications">{{ icon('bell') }}飞书通知</a>
     <a href="#bark">{{ icon('paper-plane-tilt') }}Bark 推送</a>
+    <a href="#network">{{ icon('link-simple') }}网络代理</a>
     <a href="#backups">{{ icon('database') }}数据备份</a>
     <a href="#account">{{ icon('key') }}账号密码</a>
   </nav>
@@ -70,6 +71,7 @@
       {% endif %}
       <div class="section-note">{{ icon('info') }}<p>沿用每件商品的提醒设置。若同时启用飞书和 Bark，两个渠道都会收到通知。</p></div>
     </section>
+    {% include "_network.html" %}
     <section class="panel" id="backups">
       <div class="section-heading">
         <h2>数据与备份</h2>

@@ -404,7 +404,8 @@ class CheckService:
         return CheckOutcome(product, events, "failed")
 
     async def check_product(self, product_id: int, trigger: CheckTrigger) -> CheckOutcome:
-        if self.pipeline is None:
+        pipeline = self.pipeline
+        if pipeline is None:
             raise RuntimeError("Acquisition pipeline is not configured")
         with self.factory() as session:
             product = session.get(Product, product_id)
@@ -429,7 +430,7 @@ class CheckService:
                 all_proxy_denied = True
                 for index, (current_entry_label, entry_url) in enumerate(entries):
                     try:
-                        _, snapshot = await self.pipeline.acquire(
+                        _, snapshot = await pipeline.acquire(
                             entry_url, adapter, dell_selection=dell_selection,
                         )
                         successful_entry = entry_url
@@ -440,14 +441,14 @@ class CheckService:
                         if (
                             index == len(entries) - 1 and site == "dell-us"
                             and all_proxy_denied
-                            and getattr(self.pipeline, "allow_dell_direct_fallback", False)
+                            and getattr(pipeline, "allow_dell_direct_fallback", False)
                         ):
                             entry_failures.append(f"{current_entry_label} HTTP 403")
                             current_entry_label = "直连备用"
                             direct_target = (original_url if any(
                                 candidate == original_url for _, candidate in entries
                             ) else url)
-                            _, snapshot = await self.pipeline.acquire_direct(
+                            _, snapshot = await pipeline.acquire_direct(
                                 direct_target, adapter, dell_selection=dell_selection,
                             )
                             successful_entry = direct_target
@@ -470,13 +471,12 @@ class CheckService:
                 ):
                     raise ExtractionError("戴尔返回的配置与此卡片选择不符")
             elif site == "dell-us":
-                pipeline = self.pipeline
                 async def fetch_default(entry: URL) -> ProductSnapshot:
                     return (await pipeline.acquire(entry, adapter))[1]
 
                 successful_entry, snapshot = await recover_entry(url, fetch_default)
             else:
-                _, snapshot = await self.pipeline.acquire(url, adapter)
+                _, snapshot = await pipeline.acquire(url, adapter)
         except Exception as error:
             if not dell_selection and site == "dell-us" and sku and self.dell_lookup:
                 candidates = await self.dell_lookup(sku)

@@ -24,10 +24,18 @@ class Settings(BaseSettings):
     external_url: AnyHttpUrl | None = None
     dell_socks_proxy_host: IPvAnyAddress | None = None
     dell_socks_proxy_port: int | None = Field(default=None, ge=1, le=65535)
+    dell_socks_proxy_name: str = Field(default="", max_length=50)
+    dell_socks_backup_host: IPvAnyAddress | None = None
+    dell_socks_backup_port: int | None = Field(default=None, ge=1, le=65535)
+    dell_socks_backup_name: str = Field(default="", max_length=50)
     dell_direct_fallback: bool = False
 
     @model_validator(mode="after")
     def require_complete_dell_proxy(self) -> Self:
         if (self.dell_socks_proxy_host is None) != (self.dell_socks_proxy_port is None):
             raise ValueError("Dell SOCKS proxy host and port must be configured together")
+        if (self.dell_socks_backup_host is None) != (self.dell_socks_backup_port is None):
+            raise ValueError("Dell backup SOCKS host and port must be configured together")
+        if self.dell_socks_backup_host is not None and self.dell_socks_proxy_host is None:
+            raise ValueError("Dell backup SOCKS requires a primary proxy")
         return self
