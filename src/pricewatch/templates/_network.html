@@ -23,14 +23,15 @@
     </div>
     {% for key, title, node in [('primary','主用',network.plan.primary), ('backup','备用',network.plan.backup)] %}
     <div class="route-fields">
-      <div class="route-label"><strong>{{ title }}代理</strong><span class="badge" data-tone="neutral" data-route="{{ key }}">{{ node.label }}</span></div>
-      <label>IP 地址<input name="{{ key }}_host" value="{{ node.host }}" aria-label="{{ title }}代理 IP 地址" spellcheck="false" autocomplete="off" maxlength="45" required></label>
-      <label>端口<input name="{{ key }}_port" value="{{ node.port }}" aria-label="{{ title }}代理端口" type="number" min="1" max="65535" step="1" required></label>
+      <div class="route-label"><strong>{{ title }}代理</strong><span class="badge" data-tone="neutral" data-route="{{ key }}">{{ '已填写' if node else '未设置' }}</span></div>
+      <label class="route-name">名称（可选）<input name="{{ key }}_name" value="{{ node.name if node else '' }}" aria-label="{{ title }}代理名称" autocomplete="off" maxlength="50" placeholder="例如 家庭代理"></label>
+      <label>IP 地址<input name="{{ key }}_host" value="{{ node.host if node else '' }}" aria-label="{{ title }}代理 IP 地址" spellcheck="false" autocomplete="off" maxlength="45" placeholder="请输入 IP 地址"></label>
+      <label>端口<input name="{{ key }}_port" value="{{ node.port if node else '' }}" aria-label="{{ title }}代理端口" type="number" min="1" max="65535" step="1" placeholder="端口"></label>
       <output data-test-result="{{ key }}" aria-live="polite"></output>
     </div>
     {% endfor %}
     <label class="route-auto"><input type="checkbox" name="automatic" {% if network.plan.automatic %}checked{% endif %}>主用网络故障时自动切换到备用代理</label>
-    <p class="route-help muted">开启后，每次先用主用代理，失败时再试一次备用代理。测试连接不会保存修改。</p>
+    <p class="route-help muted">两组留空时使用直连。仅填写主用时使用单代理。填写备用并开启自动切换后，主用连接失败时会尝试备用。</p>
     <div id="network-error" class="error" role="alert" hidden></div>
     <div class="bottom-actions">
       <button class="button primary" type="submit">保存并生效</button>

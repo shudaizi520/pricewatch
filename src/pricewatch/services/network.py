@@ -22,12 +22,11 @@ from pricewatch.fetching.types import AcquiredPage
 
 NETWORK_KEY = "dell_network"
 DELL = URL("https://www.dell.com/en-us/")
-OP100 = "192.168.50.100"
-OP200 = "192.168.50.200"
 
 
 class Endpoint(BaseModel):
     model_config = ConfigDict(frozen=True)
+    name: str = Field(default="", max_length=50)
     host: str
     port: int = Field(ge=1, le=65535)
 
@@ -53,35 +52,50 @@ class Endpoint(BaseModel):
         return self.host, self.port
 
     @property
-    def label(self) -> str:
-        return {OP100: "OP100", OP200: "OP200"}.get(self.host, "自定义")
-
-    @property
     def display(self) -> str:
         host = f"[{self.host}]" if ":" in self.host else self.host
-        return f"{self.label} · {host}:{self.port}"
+        return f"{self.name} · {host}:{self.port}" if self.name else f"{host}:{self.port}"
 
 
 class ProxyPlan(BaseModel):
     model_config = ConfigDict(frozen=True)
-    primary: Endpoint
-    backup: Endpoint
-    automatic: bool
+    primary: Endpoint | None = None
+    backup: Endpoint | None = None
+    automatic: bool = False
 
     @model_validator(mode="after")
     def distinct(self) -> "ProxyPlan":
-        if self.primary == self.backup:
-            raise ValueError("主用与备用地址不能相同")
+        if self.backup is not None:
+            if self.primary is None:
+                raise ValueError("请先填写主用代理")
+            if self.primary.address == self.backup.address:
+                raise ValueError("主用与备用地址不能相同")
+        elif self.automatic:
+            raise ValueError("请先填写备用代理")
         return self
 
 
 def default_plan(settings: Settings) -> ProxyPlan:
-    host = str(settings.dell_socks_proxy_host or OP100)
-    return ProxyPlan(
-        primary=Endpoint(host=host, port=settings.dell_socks_proxy_port or 1070),
-        backup=Endpoint(host=OP100 if host == OP200 else OP200, port=1070),
-        automatic=host in {OP100, OP200},
+    primary = (
+        Endpoint(
+            name=settings.dell_socks_proxy_name,
+            host=str(settings.dell_socks_proxy_host),
+            port=settings.dell_socks_proxy_port,
+        )
+        if settings.dell_socks_proxy_host is not None and settings.dell_socks_proxy_port is not None
+        else None
     )
+    backup = (
+        Endpoint(
+            name=settings.dell_socks_backup_name,
+            host=str(settings.dell_socks_backup_host),
+            port=settings.dell_socks_backup_port,
+        )
+        if settings.dell_socks_backup_host is not None
+        and settings.dell_socks_backup_port is not None
+        else None
+    )
+    return ProxyPlan(primary=primary, backup=backup, automatic=backup is not None)
 
 
 @dataclass(frozen=True)
@@ -185,7 +199,7 @@ class RoutedBrowser(BrowserFetcher):
 class DellNetwork:
     def __init__(self, settings: Settings, plan: ProxyPlan | None = None) -> None:
         self.plan = plan or default_plan(settings)
-        self.enabled = plan is not None or settings.dell_socks_proxy_host is not None
+        self.enabled = self.plan.primary is not None
         self.last: RouteState | None = None
         self.pipeline = AcquisitionPipeline(
             HttpFetcher(),

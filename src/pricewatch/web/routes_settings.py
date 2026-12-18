@@ -62,24 +62,30 @@ async def _proxy_form(request: Request) -> ProxyPlan:
     form = await request.form()
     verify_csrf(request, str(form.get("csrf_token", "")))
 
-    def endpoint(role: str) -> Endpoint:
+    def endpoint(role: str) -> Endpoint | None:
+        name = str(form.get(role + "_name", "")).strip()
+        host = str(form.get(role + "_host", "")).strip()
         raw = str(form.get(role + "_port", "")).strip()
+        if not name and not host and not raw:
+            return None
         if not raw.isascii() or not raw.isdecimal() or len(raw) > 5:
             raise HTTPException(422, "端口应为 1 到 65535 的整数")
         try:
-            return Endpoint(host=str(form.get(role + "_host", "")), port=int(raw))
+            return Endpoint(name=name, host=host, port=int(raw))
         except ValidationError as exc:
             label = "主用" if role == "primary" else "备用"
-            raise HTTPException(422, f"请检查{label}代理的 IP 地址和端口") from exc
+            raise HTTPException(422, f"请检查{label}代理的名称、IP 和端口") from exc
 
-    try:
-        return ProxyPlan(
-            primary=endpoint("primary"),
-            backup=endpoint("backup"),
-            automatic=form.get("automatic") == "on",
-        )
-    except ValidationError as exc:
-        raise HTTPException(422, "主用和备用代理不能使用相同的地址和端口") from exc
+    primary, backup = endpoint("primary"), endpoint("backup")
+    if backup is not None and primary is None:
+        raise HTTPException(422, "请先填写主用代理")
+    if primary and backup and primary.address == backup.address:
+        raise HTTPException(422, "主用与备用代理不能使用相同的地址和端口")
+    return ProxyPlan(
+        primary=primary,
+        backup=backup,
+        automatic=backup is not None and form.get("automatic") == "on",
+    )
 
 
 @router.post("/settings/network")
@@ -104,8 +110,12 @@ async def test_network(request: Request) -> Response:
         raise HTTPException(429, "正在测试代理 请稍后再试")
     state.testing_network = True
     try:
-        primary, backup = await asyncio.gather(probe(plan.primary), probe(plan.backup))
-        return JSONResponse({"primary": primary.response(), "backup": backup.response()})
+
+        async def test(endpoint: Endpoint | None) -> dict[str, object] | None:
+            return (await probe(endpoint)).response() if endpoint is not None else None
+
+        primary, backup = await asyncio.gather(test(plan.primary), test(plan.backup))
+        return JSONResponse({"primary": primary, "backup": backup})
     finally:
         state.testing_network = False
 

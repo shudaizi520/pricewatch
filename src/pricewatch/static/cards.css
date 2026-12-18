@@ -326,10 +326,10 @@ summary::-webkit-details-marker { display: none }
 .route-summary small { grid-column: 2 }
 .route-head, .route-label, .route-auto { display: flex; align-items: center; gap: 8px }
 .route-head { justify-content: space-between }
-.route-fields { display: grid; grid-template-columns: minmax(9rem,auto) minmax(0,1fr) 7rem; gap: 8px 16px; align-items: end }
-.route-label { min-height: 44px }
+.route-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.25fr) 7rem; gap: 8px 16px; align-items: end }
+.route-label { grid-column: 1 / -1; min-height: 24px }
 .route-fields input { color: var(--text); font-size: 1rem; font-variant-numeric: tabular-nums }
-.route-fields output { grid-column: 2 / -1; font-size: .875rem; color: var(--muted) }
+.route-fields output { grid-column: 1 / -1; font-size: .875rem; color: var(--muted) }
 .route-fields output:empty { display: none }
 .route-fields output[data-tone=ok] { color: var(--good) }
 .route-fields output[data-tone=warn] { color: var(--warn) }
@@ -338,7 +338,7 @@ summary::-webkit-details-marker { display: none }
 #network-error { margin-bottom: 0 }
 @media (max-width: 64rem) {
   .route-fields { grid-template-columns: minmax(0,1fr) 6rem; gap: 8px }
-  .route-label, .route-fields output { grid-column: 1 / -1 }
+  .route-label, .route-name, .route-fields output { grid-column: 1 / -1 }
   .route-label { min-height: 0 }
 }
 @media (max-width: 40rem) {

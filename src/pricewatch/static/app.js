@@ -494,14 +494,13 @@ if (networkForm) {
   const error = document.querySelector('#network-error');
   const field = (role, key) => networkForm.elements.namedItem(role + '_' + key);
   const result = role => networkForm.querySelector('[data-test-result="' + role + '"]');
-  const labels = {'192.168.50.100': 'OP100', '192.168.50.200': 'OP200'};
   function changed(edited = true) {
     error.hidden = true;
     document.querySelector('#network-saved')?.remove();
     document.querySelector('#network-edited').hidden = !edited;
     for (const role of roles) {
       const host = field(role, 'host').value.trim();
-      networkForm.querySelector('[data-route="' + role + '"]').textContent = labels[host] || '自定义';
+      networkForm.querySelector('[data-route="' + role + '"]').textContent = host ? '已填写' : '未设置';
       networkForm.querySelector('[data-route="' + role + '"]').dataset.tone = 'neutral';
       result(role).textContent = '';
     }
@@ -509,7 +508,7 @@ if (networkForm) {
   networkForm.addEventListener('input', () => changed());
   networkForm.addEventListener('reset', () => setTimeout(() => changed(false), 0));
   document.querySelector('#swap-network').addEventListener('click', () => {
-    for (const key of ['host', 'port']) {
+    for (const key of ['name', 'host', 'port']) {
       const a = field('primary', key), b = field('backup', key);
       [a.value, b.value] = [b.value, a.value];
     }
@@ -541,8 +540,8 @@ if (networkForm) {
       }
       for (const role of roles) {
         const row = data[role];
-        result(role).textContent = row.message + ' · ' + row.elapsed_ms + ' ms';
-        result(role).dataset.tone = row.ok ? 'ok' : 'warn';
+        result(role).textContent = row ? row.message + ' · ' + row.elapsed_ms + ' ms' : '未设置代理';
+        result(role).dataset.tone = row ? (row.ok ? 'ok' : 'warn') : 'neutral';
         networkForm.querySelector('[data-route="' + role + '"]').dataset.tone = result(role).dataset.tone;
       }
     } catch (err) {
