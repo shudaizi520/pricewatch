@@ -16,6 +16,11 @@ def _normalize(value: str | None) -> str:
     return re.sub(r"[^\w]", "", value.casefold(), flags=re.UNICODE)
 
 
+_SPEC_GROUPS = {
+    "cpu": "Processor", "gpu": "Graphics Card", "memory": "Memory",
+    "storage": "Storage", "display": "Displays", "os": "Operating System",
+}
+
 _NON_PRICE_EXTRA_GROUPS = frozenset(
     _normalize(name)
     for name in (
@@ -104,23 +109,46 @@ class ProductConfiguration:
             extras=extras,
         )
 
-    def fingerprint(self) -> str:
-        groups = {"cpu": "Processor", "gpu": "Graphics Card", "memory": "Memory",
-                  "storage": "Storage", "display": "Displays", "os": "Operating System"}
-        parts: dict[str, object] = {
-            key: spec_key(groups[key], getattr(self, key) or "")
-            for key in ("cpu", "gpu", "memory", "storage", "display", "os")
-        }
-        parts["extras"] = {
-            group_name(key): (
+    def _comparison_fields(self) -> dict[str, tuple[str, str]]:
+        """Keep both the comparison key and the original text for each monitored field."""
+        fields = {}
+        for key, group in _SPEC_GROUPS.items():
+            value = getattr(self, key) or ""
+            fields[key] = (spec_key(group, value), value)
+        for key, value in sorted(self.extras.items()):
+            if _normalize(key) in _NON_PRICE_EXTRA_GROUPS:
+                continue
+            fields["extras." + group_name(key)] = (
                 "dellwindowsapplication"
                 if _normalize(key) == "systemsmanagement"
                 and _normalize(value) in _BUNDLED_SOFTWARE_DESCRIPTIONS
-                else spec_key(group_name(key), value)
+                else spec_key(group_name(key), value),
+                value,
             )
-            for key, value in sorted(self.extras.items())
-            if _normalize(key) not in _NON_PRICE_EXTRA_GROUPS
-        }
+        return fields
+
+    def changes_from(self, previous: "ProductConfiguration") -> tuple[tuple[str, str, str], ...]:
+        before = previous._comparison_fields()
+        after = self._comparison_fields()
+        # Dell also includes core fields in the selected options. Show each change once.
+        aliases = {"extras." + group: key for key, group in _SPEC_GROUPS.items()}
+        changes: dict[str, tuple[str, str]] = {}
+        for key in before | after:
+            if key in before and key in after and before[key][0] == after[key][0]:
+                continue
+            old = before.get(key, ("", ""))[1]
+            new = after.get(key, ("", ""))[1]
+            changes.setdefault(aliases.get(key, key), (old, new))
+        return tuple((key, old, new) for key, (old, new) in changes.items())
+
+    def fingerprint(self) -> str:
+        extra: dict[str, str] = {}
+        parts: dict[str, object] = {"extras": extra}
+        for key, (normalized, _) in self._comparison_fields().items():
+            if key.startswith("extras."):
+                extra[key.removeprefix("extras.")] = normalized
+            else:
+                parts[key] = normalized
         payload = json.dumps(parts, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
         return hashlib.sha256(payload.encode()).hexdigest()
 

@@ -166,6 +166,12 @@ class CheckService:
                             ),
                         },
                         {"fingerprint": fingerprint, "summary": snapshot.configuration.summary()},
+                        configuration_changes=(
+                            snapshot.configuration.changes_from(
+                                ProductConfiguration.from_record(previous.configuration)
+                            )
+                            if previous.configuration else ()
+                        ),
                     )
                 )
             else:

@@ -491,6 +491,26 @@ def test_bark_official_payload(environment, monkeypatch, status, payload, succes
     assert key not in data["body"] and "https://" not in data["body"]
 
 
+def test_bark_price_uses_monitor_rows_and_separate_time(environment):
+    from pricewatch.services.notifications import format_message
+
+    factory, product_id = environment
+    with factory() as session:
+        product = session.get(Product, product_id)
+        product.configuration = {
+            "gpu": "RTX 5090", "display": '18" WQXGA',
+            "extras": {"Processor": "Core Ultra 9", "Keyboard": "CherryMX", "Power Supply": "360W"},
+        }
+        body = format_message(price_event(product_id), product, "bark")
+    name, price, specs, observed = body.split("\n\n")
+    assert name and "$2,900.00" in price
+    assert [line.split(maxsplit=1) for line in specs.splitlines()] == [
+        ["处理器", "Core Ultra 9"], ["显卡", "RTX 5090"],
+        ["屏幕", '18" WQXGA'], ["键盘", "CherryMX"],
+    ]
+    assert observed == "北京时间\u30002026-09-21 10:00"
+
+
 def test_bark_retry_does_not_send_muted_product(environment):
     factory, product_id = environment
     transport = FakeTransport((False, True))

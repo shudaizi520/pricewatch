@@ -14,6 +14,8 @@ class DomainEvent:
     observed_at: datetime
     old: dict[str, Any]
     new: dict[str, Any]
+    # Display detail only. Preserve delivery IDs for the same observation.
+    configuration_changes: tuple[tuple[str, str, str], ...] = ()
 
     def key(self) -> str:
         payload = {

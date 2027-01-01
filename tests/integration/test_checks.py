@@ -65,6 +65,36 @@ def test_configuration_change_pauses_comparison(check_service):
         assert session.scalar(trusted_count) == 1
 
 
+def test_bark_shows_only_real_changes_and_each_other_spec_once(check_service):
+    from pricewatch.services.notifications import queued_delivery
+
+    service, _, product_id = check_service
+    original = ProductConfiguration(
+        cpu="Intel Core Ultra 9 285K", gpu="RTX 5080", memory="64GB DDR5",
+        storage="2TB SSD", os="Windows 11 Home",
+        extras={"Keyboard": "No Keyboard Selected", "Wireless": "Wi-Fi 7 A",
+                "Operating System": "Windows 11 Home"},
+    )
+    current = replace(
+        original, gpu="NVIDIA GeForce RTX 5080", os="Windows 11 Pro",
+        extras={"Keyboard": "No Keyboard Selected", "Wireless": "Wi-Fi 7 B",
+                "Operating System": "Windows 11 Pro"},
+    )
+    service.accept_snapshot(product_id, replace(snapshot(), configuration=original))
+    outcome = service.accept_snapshot(product_id, replace(snapshot(), configuration=current))
+    [event] = outcome.events
+    assert event.key() == replace(event, configuration_changes=()).key()
+    body = queued_delivery(event, outcome.product, "bark").message_text
+    assert body.split("\n\n")[:3] == [
+        "Alienware",
+        "配置变化 请确认\n系统\u3000\u3000Windows 11 Home → Windows 11 Pro",
+        "处理器\u3000Intel Core Ultra 9 285K\n显卡\u3000\u3000RTX 5080\n"
+        "内存\u3000\u300064GB DDR5\n存储\u3000\u30002TB SSD\n键盘\u3000\u3000No Keyboard Selected",
+    ]
+    assert body.count("RTX 5080") == 1
+    assert "Wi-Fi" not in body and "原配置" not in body and "新配置" not in body
+
+
 def test_legacy_fingerprint_and_non_price_extras_do_not_send_configuration_alert(check_service):
     service, factory, product_id = check_service
 
