@@ -18,8 +18,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from pricewatch.db.models import NotificationDelivery, Product, Setting
 from pricewatch.domain.events import DomainEvent
 from pricewatch.domain.products import ProductConfiguration
+from pricewatch.services.bark import TITLE_PREFIX, bark_message
 from pricewatch.services.crypto import SecretBox
-from pricewatch.web.configuration import EXTRA_LABELS, LABELS, configuration_rows
 
 Channel = Literal["feishu", "bark"]
 DESTINATIONS: dict[Channel, str] = {"feishu": "feishu_webhook", "bark": "bark_device_key"}
@@ -179,46 +179,15 @@ def _message_configuration(record: dict[str, object] | None) -> list[str]:
     return [f"配置: {summary}"] if isinstance(summary, str) and summary.strip() else ["配置待确认"]
 
 
-def _bark_row(label: str, value: str) -> str:
-    # Pad short Chinese labels to the width of 处理器 in Bark's plain-text view.
-    gap = "\u3000" * max(1, 4 - len(label))
-    return f"{label}{gap}{' '.join(value.split())}"
-
-
-def _bark_message(
-    event: DomainEvent, product: Product, name: str, status: str, lines: list[str], time: str
-) -> str:
-    rows = configuration_rows(product.configuration)
-    changed = set()
-    if event.kind == "configuration_changed":
-        for key, old, new in event.configuration_changes:
-            group = key.removeprefix("extras.")
-            label = LABELS.get(key) or EXTRA_LABELS.get(group, group)
-            changed.add(label)
-            lines.append(_bark_row(label, f"{old or '未识别'} → {new or '未识别'}"))
-        for key, label in (("sku", "型号"), ("currency", "币种"), ("name", "商品名")):
-            before, after = event.old.get(key), event.new.get(key)
-            if before != after:
-                lines.append(_bark_row(label, f"{before or '未知'} → {after or '未知'}"))
-        if not lines:
-            lines.append("请在商品详情中核对配置和来源")
-
-    sections = [name, "\n".join([status, *lines])]
-    remaining = [_bark_row(k, v) for k, v in rows if k not in changed]
-    if remaining:
-        sections.append("\n".join(remaining))
-    sections.append(_bark_row("北京时间", time))
-    return "\n\n".join(sections)
-
-
 def format_message(event: DomainEvent, product: Product, channel: Channel = "feishu") -> str:
     name = product.name or "监控商品"
     if event.kind == "check_failed":
         category = event.new.get("category") or "未知错误"
         detail = event.new.get("detail")
         reason = f"{category}" + (f" · {detail}" if detail else "")
+        if channel == "bark":
+            return bark_message(event, name, None, "检查重试失败", [reason])
         return f"{name} · 检查重试失败\n失败原因: {reason}"
-    time = event.observed_at.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M")
     labels = {
         "initial_observation": "首次价格",
         "price_changed": "价格变化",
@@ -237,10 +206,11 @@ def format_message(event: DomainEvent, product: Product, channel: Channel = "fei
         price = f"{price_prefix}{current / 100:,.2f}"
         if isinstance(previous, int):
             delta = current - previous
-            lines.append(
-                f"价格: {price_prefix}{previous / 100:,.2f} → {price}"
-                f" ({delta / 100:+,.2f} {currency})"
-            )
+            change = f"{price_prefix}{previous / 100:,.2f} → {price}"
+            if channel == "bark":
+                lines.extend([change, f"{delta / 100:+,.2f} {currency}"])
+            else:
+                lines.append(f"价格: {change} ({delta / 100:+,.2f} {currency})")
         else:
             lines.append(f"价格: {price}")
         if (
@@ -261,7 +231,8 @@ def format_message(event: DomainEvent, product: Product, channel: Channel = "fei
             if old_value != new_value:
                 lines.append(f"{label}: {old_value or '无'} → {new_value or '无'}")
     if channel == "bark":
-        return _bark_message(event, product, name, status, lines, time)
+        return bark_message(event, name, product.configuration, status, lines)
+    time = event.observed_at.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M")
     heading = f"{name} · {status}"
     config = _message_configuration(product.configuration)
     if event.kind == "configuration_changed":
@@ -365,7 +336,10 @@ class NotificationService:
             row.attempts += 1
             row.status = "pending"
             message = row.message_text
-        result = self._send(self.destination, "PriceWatch", message)
+        title = "PriceWatch"
+        if self.channel == "bark" and message.startswith(TITLE_PREFIX) and "\n" in message:
+            title, _, message = message.partition("\n")
+        result = self._send(self.destination, title, message)
         with self.factory.begin() as session:
             row = session.get(NotificationDelivery, identifier)
             if row is not None and row.status == "pending":

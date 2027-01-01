@@ -85,11 +85,10 @@ def test_bark_shows_only_real_changes_and_each_other_spec_once(check_service):
     [event] = outcome.events
     assert event.key() == replace(event, configuration_changes=()).key()
     body = queued_delivery(event, outcome.product, "bark").message_text
-    assert body.split("\n\n")[:3] == [
-        "Alienware",
-        "配置变化 请确认\n系统\u3000\u3000Windows 11 Home → Windows 11 Pro",
-        "处理器\u3000Intel Core Ultra 9 285K\n显卡\u3000\u3000RTX 5080\n"
-        "内存\u3000\u300064GB DDR5\n存储\u3000\u30002TB SSD\n键盘\u3000\u3000No Keyboard Selected",
+    assert body.split("\n\n") == [
+        "PriceWatch · 系统变更\nWindows 11 Home → Pro",
+        "Alienware\n处理器\u3000Core Ultra 9 285K\n显卡\u3000\u3000RTX 5080\n"
+        "内存\u3000\u300064GB DDR5\n存储\u3000\u30002TB SSD\n键盘\u3000\u3000未选配",
     ]
     assert body.count("RTX 5080") == 1
     assert "Wi-Fi" not in body and "原配置" not in body and "新配置" not in body
