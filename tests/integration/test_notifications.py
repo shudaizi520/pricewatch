@@ -485,13 +485,14 @@ def test_bark_official_payload(environment, monkeypatch, status, payload, succes
     [(url, data, timeout, redirects)] = calls
     assert (url, timeout, redirects) == ("https://api.day.app/push", 10, False)
     assert data["device_key"] == key
-    assert data["group"] == data["title"] == "PriceWatch"
+    assert data["group"] == "PriceWatch"
+    assert data["title"] == "PriceWatch · 价格变化"
     assert "目标价已达到" in data["body"] and "$2,900.00" in data["body"]
     assert len(data["body"].encode()) <= 2400
     assert key not in data["body"] and "https://" not in data["body"]
 
 
-def test_bark_price_uses_monitor_rows_and_separate_time(environment):
+def test_bark_price_uses_monitor_rows_without_repeating_timestamp(environment):
     from pricewatch.services.notifications import format_message
 
     factory, product_id = environment
@@ -502,13 +503,83 @@ def test_bark_price_uses_monitor_rows_and_separate_time(environment):
             "extras": {"Processor": "Core Ultra 9", "Keyboard": "CherryMX", "Power Supply": "360W"},
         }
         body = format_message(price_event(product_id), product, "bark")
-    name, price, specs, observed = body.split("\n\n")
-    assert name and "$2,900.00" in price
-    assert [line.split(maxsplit=1) for line in specs.splitlines()] == [
+    price, details = body.split("\n\n")
+    assert "$3,000.00 → $2,900.00\n-100.00 USD" in price
+    name, *specs = details.splitlines()
+    assert name == "Alienware"
+    assert [line.split(maxsplit=1) for line in specs] == [
         ["处理器", "Core Ultra 9"], ["显卡", "RTX 5090"],
         ["屏幕", '18" WQXGA'], ["键盘", "CherryMX"],
     ]
-    assert observed == "北京时间\u30002026-09-21 10:00"
+    assert "北京时间" not in body
+
+
+def test_bark_desktop_notification_and_retry_match_phone_sample(environment, monkeypatch):
+    import httpx
+
+    factory, product_id = environment
+    calls = []
+
+    def post(url, *, json, **kwargs):
+        calls.append((json["title"], json["body"]))
+        return httpx.Response(200, json={"code": 500 if len(calls) == 1 else 200})
+
+    monkeypatch.setattr(httpx, "post", post)
+    with factory.begin() as session:
+        product = session.get(Product, product_id)
+        product.name = "Alienware Area-51 Gaming Desktop"
+        product.configuration = {
+            "cpu": "Intel® Core™ Ultra 9 285K processor (24-Core, 76MB Total Cache)",
+            "gpu": "NVIDIA® GeForce RTX™ 5080 16GB GDDR7",
+            "memory": "64GB DDR5 (2x 32GB - Green) up to 6400 MT/s",
+            "storage": "2TB, M.2 2280 S3, Gen4 PCIe NVMe, SED SSD, Class 40",
+            "os": "Windows 11 Home",
+            "extras": {"Keyboard": "No Keyboard Selected"},
+        }
+    event = DomainEvent(
+        product_id, "configuration_changed", datetime.now(UTC), {}, {},
+        configuration_changes=(("os", "Windows 11 Home", "Windows 11 Pro"),),
+    )
+    service = NotificationService(factory, SecretStr("testkey123"), channel="bark")
+    assert not service.deliver(event).sent
+    assert service.retry_failed() == 1
+    assert calls[0] == calls[1] == (
+        "PriceWatch · 系统变更",
+        "Windows 11 Home → Pro\n\nAlienware Area-51 台式机\n"
+        "处理器　Core Ultra 9 285K\n显卡　　RTX 5080 16GB GDDR7\n"
+        "内存　　64GB DDR5-6400\n存储　　2TB PCIe 4.0 NVMe SSD\n键盘　　未选配",
+    )
+
+
+def test_bark_laptop_preserves_model_suffix_and_subtle_storage_change(environment):
+    from pricewatch.services.notifications import format_message
+
+    factory, product_id = environment
+    old = "2TB M.2 2280 SSD with DRAM Gen5x4 TLC SED"
+    new = old.replace("TLC", "QLC")
+    event = DomainEvent(
+        product_id, "configuration_changed", datetime.now(UTC), {}, {},
+        configuration_changes=(("storage", old, new),),
+    )
+    with factory() as session:
+        product = session.get(Product, product_id)
+        product.name = "Alienware 18 Area-51 Gaming Laptop"
+        product.configuration = {
+            "cpu": "Intel® Core Ultra 9 processor 290HX Plus (24-Core, 36MB Cache)",
+            "gpu": "NVIDIA® GeForce RTX™ 5090 24 GB GDDR7",
+            "memory": "64GB, 2x32GB, DDR5, up to 6400MT/s",
+            "storage": old,
+            "display": '18", WQXGA, 300Hz, 500 nits, 100% DCI-P3',
+            "extras": {"Keyboard": "English US CherryMX ultra low-profile mechanical keyboard"},
+        }
+        message = format_message(event, product, "bark")
+        price = format_message(price_event(product_id), product, "bark")
+    assert old in message and new in message and "2TB Gen5x4 SSD" in price
+    assert message.split("\n\n")[1].splitlines() == [
+        "Alienware 18 Area-51 笔记本", "处理器　Core Ultra 9 290HX Plus",
+        "显卡　　RTX 5090 24GB GDDR7", "内存　　64GB DDR5-6400",
+        "屏幕　　18 英寸 WQXGA 300Hz", "键盘　　CherryMX 机械键盘 · 美式",
+    ]
 
 
 def test_bark_retry_does_not_send_muted_product(environment):
