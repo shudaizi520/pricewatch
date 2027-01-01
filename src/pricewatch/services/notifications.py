@@ -19,6 +19,7 @@ from pricewatch.db.models import NotificationDelivery, Product, Setting
 from pricewatch.domain.events import DomainEvent
 from pricewatch.domain.products import ProductConfiguration
 from pricewatch.services.crypto import SecretBox
+from pricewatch.web.configuration import EXTRA_LABELS, LABELS, configuration_rows
 
 Channel = Literal["feishu", "bark"]
 DESTINATIONS: dict[Channel, str] = {"feishu": "feishu_webhook", "bark": "bark_device_key"}
@@ -178,6 +179,38 @@ def _message_configuration(record: dict[str, object] | None) -> list[str]:
     return [f"配置: {summary}"] if isinstance(summary, str) and summary.strip() else ["配置待确认"]
 
 
+def _bark_row(label: str, value: str) -> str:
+    # Pad short Chinese labels to the width of 处理器 in Bark's plain-text view.
+    gap = "\u3000" * max(1, 4 - len(label))
+    return f"{label}{gap}{' '.join(value.split())}"
+
+
+def _bark_message(
+    event: DomainEvent, product: Product, name: str, status: str, lines: list[str], time: str
+) -> str:
+    rows = configuration_rows(product.configuration)
+    changed = set()
+    if event.kind == "configuration_changed":
+        for key, old, new in event.configuration_changes:
+            group = key.removeprefix("extras.")
+            label = LABELS.get(key) or EXTRA_LABELS.get(group, group)
+            changed.add(label)
+            lines.append(_bark_row(label, f"{old or '未识别'} → {new or '未识别'}"))
+        for key, label in (("sku", "型号"), ("currency", "币种"), ("name", "商品名")):
+            before, after = event.old.get(key), event.new.get(key)
+            if before != after:
+                lines.append(_bark_row(label, f"{before or '未知'} → {after or '未知'}"))
+        if not lines:
+            lines.append("请在商品详情中核对配置和来源")
+
+    sections = [name, "\n".join([status, *lines])]
+    remaining = [_bark_row(k, v) for k, v in rows if k not in changed]
+    if remaining:
+        sections.append("\n".join(remaining))
+    sections.append(_bark_row("北京时间", time))
+    return "\n\n".join(sections)
+
+
 def format_message(event: DomainEvent, product: Product, channel: Channel = "feishu") -> str:
     name = product.name or "监控商品"
     if event.kind == "check_failed":
@@ -185,7 +218,6 @@ def format_message(event: DomainEvent, product: Product, channel: Channel = "fei
         detail = event.new.get("detail")
         reason = f"{category}" + (f" · {detail}" if detail else "")
         return f"{name} · 检查重试失败\n失败原因: {reason}"
-    config = _message_configuration(product.configuration)
     time = event.observed_at.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M")
     labels = {
         "initial_observation": "首次价格",
@@ -195,7 +227,7 @@ def format_message(event: DomainEvent, product: Product, channel: Channel = "fei
         "configuration_changed": "配置变化 请确认",
         "check_recovered": "检查已恢复",
     }
-    heading = f"{name} · {labels.get(event.kind, event.kind)}"
+    status = labels.get(event.kind, event.kind)
     lines: list[str] = []
     previous = event.old.get("price_minor")
     current = event.new.get("price_minor")
@@ -228,6 +260,10 @@ def format_message(event: DomainEvent, product: Product, channel: Channel = "fei
             old_value, new_value = event.old.get(key), event.new.get(key)
             if old_value != new_value:
                 lines.append(f"{label}: {old_value or '无'} → {new_value or '无'}")
+    if channel == "bark":
+        return _bark_message(event, product, name, status, lines, time)
+    heading = f"{name} · {status}"
+    config = _message_configuration(product.configuration)
     if event.kind == "configuration_changed":
         old_description = event.old.get("summary") or event.old.get("name") or event.old.get("sku")
         new_description = event.new.get("summary") or event.new.get("name") or event.new.get("sku")
@@ -235,8 +271,6 @@ def format_message(event: DomainEvent, product: Product, channel: Channel = "fei
             lines.append(f"原配置: {old_description or '未知'}")
             lines.append(f"新配置: {new_description or '未知'}")
     lines.append(f"北京时间: {time}")
-    if channel == "bark":
-        return "\n".join([heading, *lines, *config])
     lines.append(f"商品链接: {product.canonical_url or product.requested_url}")
     return "\n".join([heading, "", *config, "", *lines])
 
